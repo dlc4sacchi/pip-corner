@@ -1,9 +1,14 @@
 {
-  "name": "Auto PiP Manager",
-  "description": "Snaps PiP windows to a nearest corner. Automatically sets picture-in-picture windows to always-on-top and visible on all workspaces.",
-  "uuid": "nextpinp@leonid.nasedkin",
-  "shell-version": ["49", "50", "51"],
-  "version": 7,
-  "settings-schema": "org.gnome.shell.extensions.auto-pip-manager",
-  "url": "https://github.com/EvilX/nextpinp"
+  "description": "Slide picture-in-picture windows between corners with the scroll wheel, snap after dragging, and keep keyboard focus in your other apps.",
+  "gettext-domain": "auto-pip-manager-never-focus@saint.local",
+  "name": "Auto PiP Manager (Never Focus fork)",
+  "settings-schema": "org.gnome.shell.extensions.auto-pip-manager-never-focus",
+  "shell-version": [
+    "49",
+    "50",
+    "51"
+  ],
+  "url": "https://github.com/dlc4sacchi/auto-pip-manager-never-focus",
+  "uuid": "auto-pip-manager-never-focus@saint.local",
+  "version": 1
 }

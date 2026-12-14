@@ -2,3 +2,5 @@
 dist/
 publish.sh
 *.zip
+/locale/
+/schemas/gschemas.compiled
