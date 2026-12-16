@@ -100,6 +100,7 @@ export default class AutoPiPManager extends Extension {
         this._windows = new Map();
         this._autoApps = new Set(this._settings.get_strv('auto-pip-apps'));
         this._focusRestoreId = 0;
+        this._focusRetryId = 0;
         this._grabbedWindow = null;
         this._savingCorner = false;
         this._wheelTime = null;
@@ -401,7 +402,7 @@ export default class AutoPiPManager extends Extension {
     }
 
     _queueFocusRestore() {
-        if (this._focusRestoreId || !this._settings.get_boolean('never-in-focus') ||
+        if (this._focusRestoreId || this._focusRetryId || !this._settings.get_boolean('never-in-focus') ||
             !this._windows.get(global.display.focus_window)?.active)
             return;
 
@@ -418,6 +419,17 @@ export default class AutoPiPManager extends Extension {
         if (!this._settings.get_boolean('never-in-focus') || this._grabbedWindow === pip ||
             !this._windows.get(pip)?.active)
             return;
+
+        // Wayland clients request an edge resize *after* receiving the press.
+        // Returning focus in that gap can give Chrome's main window the PiP
+        // dimensions. A plain click has no grab-op-end, so recheck on release.
+        if (global.get_pointer()[2] & POINTER_BUTTONS) {
+            this._focusRetryId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 16, () => {
+                this._focusRetryId = 0;
+                this._queueFocusRestore();
+            });
+            return;
+        }
 
         const workspace = global.workspace_manager.get_active_workspace();
         const nextWindow = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, workspace)
@@ -520,6 +532,8 @@ export default class AutoPiPManager extends Extension {
         Main.overview.disconnectObject(this._signals);
         if (this._focusRestoreId)
             global.compositor.get_laters().remove(this._focusRestoreId);
+        if (this._focusRetryId)
+            GLib.Source.remove(this._focusRetryId);
         for (const source of [global, global.display, global.stage, global.workspace_manager,
             global.window_manager, this._settings])
             source.disconnectObject(this._signals);

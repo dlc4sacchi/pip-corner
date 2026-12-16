@@ -102,6 +102,84 @@ async function playbackPosition() {
     return result.deepUnpack()[0].deepUnpack();
 }
 
+// Exercise the real Wayland client-side edge handles in a disposable profile.
+async function checkChrome(manager) {
+    const home = GLib.get_home_dir();
+    const video = GLib.getenv('PIP_TEST_VIDEO') ??
+        '/usr/share/help/C/gnome-help/figures/display-dual-monitors.webm';
+    const uri = GLib.filename_to_uri(video, null);
+    GLib.file_set_contents(home + '/test.html', `<!doctype html>
+        <video muted autoplay loop src="${uri}"></video>
+        <script>
+            const video = document.querySelector('video');
+            video.onplaying = () => document.title = 'Playing';
+            window.onclick = () => video.requestPictureInPicture();
+        </script>`);
+    const chrome = Gio.Subprocess.new(['google-chrome', '--user-data-dir=' + home + '/chrome',
+        '--disable-background-networking', '--no-first-run', '--no-default-browser-check',
+        '--disable-sync', '--ozone-platform=wayland', '--disable-gpu', '--password-store=basic',
+        '--start-maximized', GLib.filename_to_uri(home + '/test.html', null)], Gio.SubprocessFlags.NONE);
+    try {
+        const seat = global.stage.get_context().get_backend().get_default_seat();
+        const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+        const now = GLib.get_monotonic_time;
+        const button = state => pointer.notify_button(now(), 1, state);
+        await until(() => global.display.focus_window?.get_title()?.startsWith('Playing'),
+            'Chrome did not start playback');
+        const browser = global.display.focus_window;
+        assert(browser.maximized_horizontally && browser.maximized_vertically, 'Chrome not maximized');
+        assert(!manager._windows.has(browser), 'Main browser tracked as PiP');
+        await delay(600);
+        pointer.notify_absolute_motion(now(), 620, 400);
+        await delay(100);
+        button(Clutter.ButtonState.PRESSED);
+        await delay(60);
+        button(Clutter.ButtonState.RELEASED);
+        await until(() => manager._windows.size === 1, 'No Chrome PiP');
+        const [pip] = manager._windows.keys();
+        await delay(600);
+        for (const fullscreen of [false, true]) {
+            if (fullscreen) {
+                browser.make_fullscreen();
+                await delay(800);
+            }
+            const original = browser.get_frame_rect();
+            const changes = [];
+            const signal = browser.connect('size-changed', () => changes.push(browser.get_frame_rect()));
+            for (const [x, y, dx, dy] of [[2, 2, -105, -80], [2, 90, 55, 0], [120, 2, 0, 30]]) {
+                const start = pip.get_frame_rect();
+                pointer.notify_absolute_motion(now(), start.x + x, start.y + y);
+                await delay(120);
+                // Delay only this test client so a redraw reliably falls between
+                // the button press and Chrome's request for a compositor grab.
+                chrome.send_signal(19); // SIGSTOP
+                try {
+                    button(Clutter.ButtonState.PRESSED);
+                    await delay(80);
+                } finally {
+                    chrome.send_signal(18); // SIGCONT
+                }
+                await until(() => manager._grabbedWindow === pip, 'Chrome resize did not start');
+                pointer.notify_absolute_motion(now(), start.x + x + dx, start.y + y + dy);
+                await delay(180);
+                button(Clutter.ButtonState.RELEASED);
+                await delay(550);
+                const end = pip.get_frame_rect();
+                assert(Math.abs(end.width - start.width) + Math.abs(end.height - start.height) > 10,
+                    'Chrome PiP did not resize');
+                assert(changes.length === 0 && original.equal(browser.get_frame_rect()) &&
+                    browser.is_fullscreen() === fullscreen, 'Resizing PiP disturbed the main Chrome window');
+                assert(global.display.focus_window === browser, 'Chrome focus not restored after release');
+            }
+            browser.disconnect(signal);
+            console.log('PiP test passed Chrome edge and corner grabs, fullscreen', fullscreen);
+        }
+    } finally {
+        chrome.send_signal(15);
+        await new Promise(resolve => chrome.wait_async(null, resolve));
+    }
+}
+
 export default class TestManager extends Manager {
     enable() {
         super.enable();
@@ -125,6 +203,8 @@ export default class TestManager extends Manager {
         await delay(500);
         Main.overview.hide();
         await until(() => !Main.overview.visible && !Main.modalCount, 'Shell still modal');
+        if (GLib.getenv('PIP_TEST_CHROME') === '1')
+            return checkChrome(this);
         const other = await launch('Normal', 'org.example.PipTest');
         const opening = [];
         const paintId = global.stage.connect('after-paint', () => {
@@ -165,6 +245,16 @@ export default class TestManager extends Manager {
             await delay(80);
             assert(window.has_pointer(), 'Pointer missed PiP');
         };
+        // A regular press has no grab-op-end to trigger focus restoration.
+        await hover();
+        pointer.notify_button(now(), 1, Clutter.ButtonState.PRESSED);
+        await delay(150);
+        assert(global.display.focus_window === pip && !this._grabbedWindow,
+            'Focus returned before the client could request a resize');
+        pointer.notify_button(now(), 1, Clutter.ButtonState.RELEASED);
+        await until(() => global.display.focus_window === other, 'Focus stuck after plain click');
+        console.log('PiP test passed held press and focus return without a grab');
+
         const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         if (modified) {
             keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);

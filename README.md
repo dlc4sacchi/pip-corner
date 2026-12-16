@@ -20,8 +20,9 @@ in **General** to move an open player immediately. Slides follow the display
 frame clock and respect GNOME’s animation and reduced motion settings.
 
 **Never in Focus** returns keyboard input to the last suitable window on the
-current workspace. While dragging, you keep control of the player until you
-let go. If there is no other window, the extension clears keyboard focus.
+current workspace. When you press a PiP control or drag a resize handle,
+focus returns after you release the button. If there is no other window,
+the extension clears keyboard focus.
 
 **Always on Top** and **Always Visible on All Workspaces** are on by default.
 Enable **Do Not Show on Overview** to fade PiP out as you enter Overview and
@@ -121,6 +122,12 @@ gjs -m tests/placement.js
 ./tests/headless.sh
 PIP_TEST_NO_HOOK=1 ./tests/headless.sh
 ```
+
+Run `PIP_TEST_CHROME=1 ./tests/headless.sh` for the Chrome resize regression
+test. It uses `google-chrome` with a disposable profile and a 1920×1200 virtual
+monitor. It briefly pauses the test browser after each press to exercise a
+delayed Wayland resize request. The test checks that edge and corner drags
+leave the maximized or fullscreen browser window in place and restore focus.
 
 To try the same extension in a visible nested Shell, run `./tests/playground.sh`
 from a Wayland session with Mutter Devkit installed. Click **Open PiP** for a
