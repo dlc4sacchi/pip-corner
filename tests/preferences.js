@@ -28,6 +28,19 @@ export default class TestPreferences extends Preferences {
     async testPicker(window) {
         await delay(350);
         const settings = this.getSettings();
+        for (const [option, title] of [
+            ['rounded-corners', 'Round Browser PiP Corners'],
+            ['lock-aspect-ratio', 'Lock Aspect Ratio'],
+        ]) {
+            const row = find(window, widget =>
+                widget instanceof Adw.SwitchRow && widget.title === this.gettext(title));
+            if (!row?.active)
+                throw new Error('Missing enabled option ' + option);
+            row.active = false;
+            if (settings.get_boolean(option))
+                throw new Error('Switch did not save ' + option);
+            row.active = true;
+        }
         const key = 'auto-pip-apps';
         const id = 'org.example.PipTest.desktop';
         const add = find(window, widget => widget instanceof Adw.ButtonRow);

@@ -94,3 +94,15 @@ msgstr "Все установленные приложения уже добав
 
 msgid "Remove App"
 msgstr "Удалить приложение"
+
+msgid "Round Browser PiP Corners"
+msgstr "Скруглять углы PiP-окон браузера"
+
+msgid "Keep the original corners of apps selected for Automatic PiP"
+msgstr "Сохранять исходные углы окон приложений, выбранных для автоматического PiP"
+
+msgid "Lock Aspect Ratio"
+msgstr "Сохранять пропорции"
+
+msgid "Keep video proportions when resizing any PiP window"
+msgstr "Сохранять пропорции видео при изменении размера любого PiP-окна"

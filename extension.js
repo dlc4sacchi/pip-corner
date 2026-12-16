@@ -8,6 +8,8 @@ import { Extension, InjectionManager } from 'resource:///org/gnome/shell/extensi
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Workspace } from 'resource:///org/gnome/shell/ui/workspace.js';
 import { WorkspaceThumbnail } from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
+import { correctAspect, normalSize, setAspectLock } from './aspect.js';
+import { syncCorners } from './corners.js';
 import { cornerPosition, fitsAutoPiP, nearestCorner, rotateCorner } from './placement.js';
 
 const POINTER_BUTTONS = Clutter.ModifierType.BUTTON1_MASK |
@@ -19,6 +21,11 @@ function isBrowserPiP(window) {
     return /^pinp$/i.test(title) ||
         [title, window.get_wm_class(), window.get_wm_class_instance()]
             .some(value => /picture.?in.?picture/i.test(value ?? ''));
+}
+
+function isMove(op) {
+    return op === Meta.GrabOp.MOVING || op === Meta.GrabOp.MOVING_UNCONSTRAINED ||
+        op === Meta.GrabOp.KEYBOARD_MOVING;
 }
 
 function containsPoint(rect, x, y) {
@@ -104,11 +111,13 @@ export default class AutoPiPManager extends Extension {
             this._signals);
         global.display.connectObject(
             'notify::focus-window', () => this._queueFocusRestore(),
-            'grab-op-begin', (_display, window) => {
+            'grab-op-begin', (_display, window, op) => {
                 this._grabbedWindow = window;
                 const state = this._windows.get(window);
-                if (state)
+                if (state) {
+                    state.resizing = !isMove(op);
                     stopMotion(state);
+                }
             },
             'grab-op-end', (_display, window, op) => this._endGrab(window, op),
             'window-entered-monitor', (_display, _monitor, window) => this._updateWindow(window),
@@ -159,10 +168,16 @@ export default class AutoPiPManager extends Extension {
             return;
 
         const state = { auto, active: false, madeAbove: false, madeSticky: false };
+        state.limit = this._settings.get_int('auto-pip-size');
         this._windows.set(window, state);
+        setAspectLock(window, state, this._settings.get_boolean('lock-aspect-ratio'));
         const update = () => this._updateWindow(window);
         window.connectObject(
-            'size-changed', update,
+            'size-changed', () => {
+                if (state.effect && this._grabbedWindow === window)
+                    syncCorners(window, state, normalSize(window));
+                update();
+            },
             'notify::fullscreen', update,
             'notify::maximized-horizontally', update,
             'notify::maximized-vertically', update,
@@ -183,11 +198,22 @@ export default class AutoPiPManager extends Extension {
 
         const frame = window.get_frame_rect();
         const area = window.get_work_area_current_monitor();
-        const active = !window.is_fullscreen() &&
-            !window.maximized_horizontally && !window.maximized_vertically &&
-            frame.width > 0 && frame.height > 0 &&
-            (!state.auto || fitsAutoPiP(area, frame, state.active,
-                this._settings.get_int('auto-pip-size')));
+        const valid = normalSize(window) && frame.width > 0 && frame.height > 0;
+        if (!valid && state.active)
+            state.entrySize = frame;
+        // Fitting the ratio at a player's minimum size can take a qualifying
+        // resize just past the entry threshold. Use the usual exit tolerance.
+        const entering = state.entrySize?.width === frame.width && state.entrySize.height === frame.height;
+        const active = valid && (!state.auto ||
+            fitsAutoPiP(area, frame, state.active || entering, state.limit));
+        // On unfullscreen, notify::fullscreen precedes the restored Wayland buffer.
+        if (valid && !window.is_monitor_sized()) {
+            state.entrySize = null;
+            if ((!state.ratio || (!active && !state.active)) &&
+                this._settings.get_boolean('lock-aspect-ratio'))
+                state.ratio = frame.width / frame.height;
+            correctAspect(window, state, frame);
+        }
         if (active !== state.active) {
             state.active = active;
             this._syncAttributes(window, state);
@@ -201,6 +227,8 @@ export default class AutoPiPManager extends Extension {
                 clearOverviewClone(state);
             }
         }
+        if (!state.auto)
+            syncCorners(window, state, active && this._settings.get_boolean('rounded-corners'));
         if (active)
             this._move(window, state, state.corner, !opening);
     }
@@ -231,6 +259,8 @@ export default class AutoPiPManager extends Extension {
         window.get_compositor_private()?.disconnectObject(this._signals);
         stopMotion(state);
         clearOverviewClone(state);
+        setAspectLock(window, state, false);
+        syncCorners(window, state, false);
         if (restore && state.active) {
             state.active = false;
             this._syncAttributes(window, state);
@@ -250,8 +280,14 @@ export default class AutoPiPManager extends Extension {
                 this._watchWindow(actor.get_meta_window(), false);
             return;
         }
+        if (key === 'lock-aspect-ratio') {
+            for (const [window, state] of this._windows)
+                setAspectLock(window, state, this._settings.get_boolean(key));
+            return;
+        }
         if (key === 'auto-pip-size') {
             for (const [window, state] of this._windows) {
+                state.limit = this._settings.get_int(key);
                 if (state.auto)
                     this._updateWindow(window);
             }
@@ -269,6 +305,8 @@ export default class AutoPiPManager extends Extension {
             if (key === 'do-not-show-on-overview') {
                 clearOverviewClone(state);
                 this._refreshOverview(window, this._settings.get_boolean(key));
+            } else if (key === 'rounded-corners') {
+                syncCorners(window, state, !state.auto && this._settings.get_boolean(key));
             } else if (key === 'corner' || key === 'offset') {
                 const corner = key === 'corner' ? this._settings.get_string(key) : state.corner;
                 if (window !== this._grabbedWindow)
@@ -290,9 +328,8 @@ export default class AutoPiPManager extends Extension {
         if (!state)
             return;
 
-        const moving = op === Meta.GrabOp.MOVING || op === Meta.GrabOp.MOVING_UNCONSTRAINED ||
-            op === Meta.GrabOp.KEYBOARD_MOVING;
-        if (state.active && moving) {
+        state.resizing = false;
+        if (state.active && isMove(op)) {
             state.corner = nearestCorner(window.get_work_area_current_monitor(), window.get_frame_rect());
             // Only a drag changes the default. Leave other open players where they are.
             this._savingCorner = true;

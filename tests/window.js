@@ -10,6 +10,14 @@ app.connect('activate', () => {
         default_height: 180,
         decorated: false,
     });
+    if (title === 'Picture-in-Picture') {
+        const video = new Gtk.DrawingArea();
+        video.set_draw_func((_widget, cr) => {
+            cr.setSourceRGB(0.9, 0.1, 0.3);
+            cr.paint();
+        });
+        window.child = video;
+    }
     window.present();
 });
 app.run([]);

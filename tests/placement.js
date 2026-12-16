@@ -1,4 +1,4 @@
-import { CORNERS, cornerPosition, fitsAutoPiP, nearestCorner, rotateCorner } from '../placement.js';
+import { CORNERS, aspectSize, cornerPosition, fitsAutoPiP, nearestCorner, rotateCorner } from '../placement.js';
 
 function equal(actual, expected) {
     if (JSON.stringify(actual) !== JSON.stringify(expected))
@@ -30,3 +30,34 @@ equal(fitsAutoPiP(area, { width: 800, height: 451 }, true, 50), true);
 // 29 / 100 has an inexact binary representation. Include the exact pixel boundary.
 equal(fitsAutoPiP(area, { width: 464, height: 261 }, false, 29), true);
 console.log('Placement tests passed');
+
+const min = { width: 1, height: 1 };
+const landscape = 16 / 9;
+equal(aspectSize({ width: 400, height: 180 }, landscape, 'width', min, area),
+    { width: 400, height: 225 });
+equal(aspectSize({ width: 320, height: 400 }, 9 / 16, 'height', min, area),
+    { width: 225, height: 400 });
+equal(aspectSize({ width: 600, height: 100 }, 1, 'corner', min, area),
+    { width: 350, height: 350 });
+equal(aspectSize({ width: 380, height: 220 }, 4 / 3, null, { width: 360, height: 202 }, area),
+    { width: 360, height: 270 });
+equal(aspectSize({ width: 2450, height: 500 }, landscape, 'width', min, area),
+    { width: 1600, height: 900 });
+equal(aspectSize(frame, 1, 'width', { width: 300, height: 180 }, { width: 400, height: 200 }),
+    null);
+for (const ratio of [landscape, 9 / 16, 1, 4 / 3]) {
+    for (const axis of ['height', 'width', 'corner']) {
+        let previous = 0;
+        for (let i = 0; i < 250; i++) {
+            const request = {
+                width: axis === 'height' ? 320 : 320 + i,
+                height: axis === 'width' ? 180 : 180 + i,
+            };
+            const { width, height } = aspectSize(request, ratio, axis, min, area, true);
+            equal(Math.abs(width - height * ratio) <= 0.501 * Math.max(1, ratio), true);
+            equal(width >= previous, true);
+            previous = width;
+        }
+    }
+}
+console.log('Aspect ratio tests passed');

@@ -26,9 +26,49 @@ export function cornerPosition(corner, offset, area, frame) {
     };
 }
 
+export function autoPiPLimit(percent, active) {
+    return percent + (active ? 5 : 0);
+}
+
 export function fitsAutoPiP(area, frame, active, percent) {
     // Hysteresis keeps a resize near the threshold from toggling PiP repeatedly.
-    const limit = percent + (active ? 5 : 0);
+    const limit = autoPiPLimit(percent, active);
     return frame.width > 0 && frame.height > 0 &&
         frame.width * 100 <= area.width * limit && frame.height * 100 <= area.height * limit;
+}
+
+// An edge drag drives just one dimension. For a corner, project the pointer
+// onto the ratio line so crossing the diagonal never switches the driving axis.
+export function aspectSize(frame, ratio, axis, min, max, centered = false) {
+    const low = Math.max(1, min.height, min.width / ratio);
+    const high = Math.min(max.height, max.width / ratio);
+    if (low > high)
+        return null;
+
+    let height;
+    if (axis === 'width')
+        height = frame.width / ratio;
+    else if (axis === 'height')
+        height = frame.height;
+    else if (axis === 'corner')
+        height = (frame.width * ratio + frame.height) / (ratio * ratio + 1);
+    else
+        height = Math.min(frame.height, frame.width / ratio);
+
+    // On an edge drag Mutter grows the perpendicular axis symmetrically,
+    // rounding odd deltas up. Choose the nearest pair before sending the size.
+    if (centered && axis === 'width')
+        height = frame.height + 2 * Math.round((height - frame.height) / 2);
+    if (centered && axis === 'height')
+        height = (frame.width + 2 * Math.round((height * ratio - frame.width) / 2)) / ratio;
+    height = Math.max(low, Math.min(high, height));
+    // Round one dimension first. Rounding both independently can give
+    // different answers when Mutter validates the same proposal again.
+    const roundWidthFirst = centered && axis !== 'corner' ? axis === 'height' : ratio >= 1;
+    if (roundWidthFirst) {
+        const width = Math.round(height * ratio);
+        return { width, height: Math.round(width / ratio) };
+    }
+    height = Math.round(height);
+    return { width: Math.round(height * ratio), height };
 }

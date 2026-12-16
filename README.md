@@ -28,6 +28,21 @@ Enable **Do Not Show on Overview** to fade PiP out as you enter Overview and
 back in as you leave. The fade follows your gesture in either direction.
 PiP stays out of workspace previews and thumbnails.
 
+## Video shape
+
+Both switches are on by default in **General** and apply to open windows.
+
+- **Round Browser PiP Corners** gives browser PiP windows a 12-pixel radius.
+  Apps in **Automatic PiP** keep their own corners.
+- **Lock Aspect Ratio** keeps each PiP window in proportion as you resize it.
+  Browser PiP uses its opening proportions. For an app such as Showtime,
+  start with the video filling the player before shrinking it into PiP.
+  GNOME 51 applies the lock during the drag. Earlier versions adjust on release.
+
+The lock prevents new black bars caused by resizing. It cannot remove bars
+encoded in a video or override an app’s size limits. If the video changes
+shape, turn the lock off, resize to fit, then turn it back on.
+
 ## Automatic PiP for selected apps
 
 1. Open **Automatic PiP → Add an App** and search for an installed app.
@@ -94,7 +109,9 @@ The headless tests run a separate GNOME Shell with a virtual 1280×800 monitor,
 temporary home, isolated D-Bus session, GTK test windows and virtual input.
 They require GNOME Shell, GJS, GTK 4, a C compiler, gettext and dbus-run-session.
 The tests sample painted window positions, visibility and opacity, and exercise
-focus, gestures, drag snapping, the app picker, resizing, preferences and cleanup.
+focus, gestures, drag snapping, the app picker, preferences and cleanup.
+They also sample all four painted corners and check window proportions during
+edge and corner resizes.
 If Showtime and the GNOME Help sample video are available, the tests also check
 playback during PiP transitions and fullscreen restoration. Set `PIP_TEST_VIDEO`
 to an absolute video path to use a different local clip.
