@@ -33,4 +33,4 @@ Open **Extensions → PiP Corner → Settings**. Under **Browser PiP**, choose a
 
 ## Credits
 
-PiP Corner is independently maintained. It builds on Leonid Nasedkin’s [Auto PiP Manager](https://github.com/EvilX/nextpinp) and preserves the history of Rafał Dzięgiel’s [PiP on Top](https://github.com/Rafostar/gnome-shell-extension-pip-on-top). [GPLv3](LICENSE)
+PiP Corner is independently maintained. It builds on Leonid Nasedkin’s [Auto PiP Manager](https://github.com/EvilX/nextpinp). [GPLv3](LICENSE)
