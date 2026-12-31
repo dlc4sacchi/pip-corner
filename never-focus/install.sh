@@ -39,7 +39,7 @@ fi
 
 install -d "$dest/schemas"
 if [[ ! $dest -ef . ]]; then
-    install -m 644 metadata.json extension.js placement.js prefs.js icon.png "$dest/"
+    install -m 644 metadata.json extension.js placement.js aspect.js corners.js prefs.js icon.png "$dest/"
     install -m 644 schemas/*.xml "$dest/schemas/"
 fi
 install -m 644 "$build/gschemas.compiled" "$dest/schemas/"

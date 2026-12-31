@@ -13,6 +13,16 @@
       <summary>Maximum window size for automatic PiP</summary>
       <description>Percentage of the usable monitor width and height. Leave PiP five percentage points above this limit.</description>
     </key>
+    <key name="rounded-corners" type="b">
+      <default>true</default>
+      <summary>Round browser PiP corners</summary>
+      <description>Apply a rounded mask to browser PiP windows. Selected apps keep their own corners.</description>
+    </key>
+    <key name="lock-aspect-ratio" type="b">
+      <default>true</default>
+      <summary>Lock PiP aspect ratio</summary>
+      <description>Preserve the window proportions when resizing browser PiP and automatic PiP windows.</description>
+    </key>
     <key name="never-in-focus" type="b">
       <default>true</default>
       <summary>Never in focus</summary>

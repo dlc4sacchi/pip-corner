@@ -131,6 +131,10 @@ export default class AutoPiPPreferences extends ExtensionPreferences {
             settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
             behaviourGroup.add(row);
         };
+        addSwitch('rounded-corners', _('Round Browser PiP Corners'),
+            _('Keep the original corners of apps selected for Automatic PiP'));
+        addSwitch('lock-aspect-ratio', _('Lock Aspect Ratio'),
+            _('Keep video proportions when resizing any PiP window'));
         addSwitch('always-on-top', _('Always on Top'),
             _('Keep PiP window above all other windows'));
         addSwitch('always-on-all-workspaces', _('Always Visible on All Workspaces'),

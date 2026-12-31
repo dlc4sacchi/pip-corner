@@ -3,6 +3,8 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 import { Workspace } from 'resource:///org/gnome/shell/ui/workspace.js';
 import { WorkspaceThumbnail } from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
@@ -63,10 +65,33 @@ async function checkSlide(window, action, corner, offset = 20) {
     const axis = frames[0][0] === frames.at(-1)[0] ? 1 : 0;
     const sign = Math.sign(frames.at(-1)[axis] - frames[0][axis]);
     const deltas = frames.slice(1).map((frame, i) => (frame[axis] - frames[i][axis]) * sign);
-    assert(deltas.every(delta => delta >= 0), 'Reversed during animation');
+    assert(deltas.every(delta => delta >= 0), 'Reversed during animation ' + JSON.stringify(frames));
     const count = deltas.filter(delta => delta > 0).length;
     assert(count >= 5, 'Too few distinct frames ' + JSON.stringify(frames));
     console.log('PiP test passed', window.get_title(), corner, count, 'steps');
+}
+
+function checkRatio(window, ratio) {
+    const { width, height } = window.get_frame_rect();
+    assert(Math.abs(width - height * ratio) <= Math.max(1, ratio) * 0.6,
+        `Expected aspect ratio ${ratio}, got ${width}×${height}`);
+}
+
+async function checkCorners(window, rounded) {
+    const shot = new Shell.Screenshot();
+    const frame = window.get_frame_rect();
+    const pixel = async (x, y) => {
+        const [color] = await shot.pick_color(frame.x + x, frame.y + y);
+        return color.to_string();
+    };
+    const center = await pixel(80, 80);
+    for (const x of [0, frame.width - 1]) {
+        assert(await pixel(x, 40) === center, 'Mask clipped a vertical edge');
+        for (const y of [0, frame.height - 1]) {
+            assert((await pixel(x, y) !== center) === rounded, 'Incorrect corner mask');
+            assert(await pixel(40, y) === center, 'Mask clipped a horizontal edge');
+        }
+    }
 }
 
 async function playbackPosition() {
@@ -75,6 +100,84 @@ async function playbackPosition() {
         new GLib.Variant('(ss)', ['org.mpris.MediaPlayer2.Player', 'Position']),
         null, Gio.DBusCallFlags.NONE, 1500, null);
     return result.deepUnpack()[0].deepUnpack();
+}
+
+// Exercise the real Wayland client-side edge handles in a disposable profile.
+async function checkChrome(manager) {
+    const home = GLib.get_home_dir();
+    const video = GLib.getenv('PIP_TEST_VIDEO') ??
+        '/usr/share/help/C/gnome-help/figures/display-dual-monitors.webm';
+    const uri = GLib.filename_to_uri(video, null);
+    GLib.file_set_contents(home + '/test.html', `<!doctype html>
+        <video muted autoplay loop src="${uri}"></video>
+        <script>
+            const video = document.querySelector('video');
+            video.onplaying = () => document.title = 'Playing';
+            window.onclick = () => video.requestPictureInPicture();
+        </script>`);
+    const chrome = Gio.Subprocess.new(['google-chrome', '--user-data-dir=' + home + '/chrome',
+        '--disable-background-networking', '--no-first-run', '--no-default-browser-check',
+        '--disable-sync', '--ozone-platform=wayland', '--disable-gpu', '--password-store=basic',
+        '--start-maximized', GLib.filename_to_uri(home + '/test.html', null)], Gio.SubprocessFlags.NONE);
+    try {
+        const seat = global.stage.get_context().get_backend().get_default_seat();
+        const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+        const now = GLib.get_monotonic_time;
+        const button = state => pointer.notify_button(now(), 1, state);
+        await until(() => global.display.focus_window?.get_title()?.startsWith('Playing'),
+            'Chrome did not start playback');
+        const browser = global.display.focus_window;
+        assert(browser.maximized_horizontally && browser.maximized_vertically, 'Chrome not maximized');
+        assert(!manager._windows.has(browser), 'Main browser tracked as PiP');
+        await delay(600);
+        pointer.notify_absolute_motion(now(), 620, 400);
+        await delay(100);
+        button(Clutter.ButtonState.PRESSED);
+        await delay(60);
+        button(Clutter.ButtonState.RELEASED);
+        await until(() => manager._windows.size === 1, 'No Chrome PiP');
+        const [pip] = manager._windows.keys();
+        await delay(600);
+        for (const fullscreen of [false, true]) {
+            if (fullscreen) {
+                browser.make_fullscreen();
+                await delay(800);
+            }
+            const original = browser.get_frame_rect();
+            const changes = [];
+            const signal = browser.connect('size-changed', () => changes.push(browser.get_frame_rect()));
+            for (const [x, y, dx, dy] of [[2, 2, -105, -80], [2, 90, 55, 0], [120, 2, 0, 30]]) {
+                const start = pip.get_frame_rect();
+                pointer.notify_absolute_motion(now(), start.x + x, start.y + y);
+                await delay(120);
+                // Delay only this test client so a redraw reliably falls between
+                // the button press and Chrome's request for a compositor grab.
+                chrome.send_signal(19); // SIGSTOP
+                try {
+                    button(Clutter.ButtonState.PRESSED);
+                    await delay(80);
+                } finally {
+                    chrome.send_signal(18); // SIGCONT
+                }
+                await until(() => manager._grabbedWindow === pip, 'Chrome resize did not start');
+                pointer.notify_absolute_motion(now(), start.x + x + dx, start.y + y + dy);
+                await delay(180);
+                button(Clutter.ButtonState.RELEASED);
+                await delay(550);
+                const end = pip.get_frame_rect();
+                assert(Math.abs(end.width - start.width) + Math.abs(end.height - start.height) > 10,
+                    'Chrome PiP did not resize');
+                assert(changes.length === 0 && original.equal(browser.get_frame_rect()) &&
+                    browser.is_fullscreen() === fullscreen, 'Resizing PiP disturbed the main Chrome window');
+                assert(global.display.focus_window === browser, 'Chrome focus not restored after release');
+            }
+            browser.disconnect(signal);
+            console.log('PiP test passed Chrome edge and corner grabs, fullscreen', fullscreen);
+        }
+    } finally {
+        chrome.send_signal(15);
+        await new Promise(resolve => chrome.wait_async(null, resolve));
+    }
 }
 
 export default class TestManager extends Manager {
@@ -92,6 +195,143 @@ export default class TestManager extends Manager {
         });
     }
 
+    // An app that asks for a shape, and turns its open window into picture-in-picture
+    async checkPlayer(pointer, keyboard, now) {
+        const player = await launch('Player', 'org.example.PipVideo');
+        const tell = name => Gio.DBusActionGroup.get(Gio.DBus.session, player.get_gtk_unique_bus_name(),
+            player.get_gtk_window_object_path()).activate_action(name, null);
+        const resize = async (dx, dy) => {
+            const frame = player.get_frame_rect();
+            const x = frame.x + frame.width - 15;
+            const y = frame.y + frame.height / 2;
+            pointer.notify_absolute_motion(now(), x, y);
+            keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
+            await delay(90);
+            pointer.notify_button(now(), Meta.prefs_get_mouse_button_resize(), Clutter.ButtonState.PRESSED);
+            await delay(90);
+            const sizes = [];
+            const id = player.connect('size-changed', () => {
+                const { width, height } = player.get_frame_rect();
+                sizes.push([width, height]);
+            });
+            for (let i = 1; i <= 8; i++) {
+                pointer.notify_absolute_motion(now(), x + dx * i / 8, y + dy * i / 8);
+                await delay(40);
+            }
+            pointer.notify_button(now(), Meta.prefs_get_mouse_button_resize(), Clutter.ButtonState.RELEASED);
+            keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
+            await delay(400);
+            player.disconnect(id);
+            assert(sizes.length >= 3, 'Too few resize steps for a normal window');
+            return sizes;
+        };
+        player.move_frame(true, 300, 250);
+        await delay(300);
+        assert(!player.is_above(), 'A normal window was treated as PiP');
+        if (Meta.ExternalConstraintInfo?.prototype.set_rect) {
+            const sizes = await resize(96, 0);
+            assert(sizes.every(([w, h]) => Math.abs(h - w * 9 / 16) <= 0.6),
+                'Requested shape was lost ' + JSON.stringify(sizes));
+            tell('free');
+            await delay(200);
+            const { height } = player.get_frame_rect();
+            await resize(64, 0);
+            assert(player.get_frame_rect().height === height, 'Shape kept without a request');
+            tell('shaped');
+            await delay(200);
+        }
+        await this.checkShape(player, tell);
+        tell('normal');
+        await delay(700);
+        const home = player.get_frame_rect();
+        for (let i = 0; i < 3; i++) {
+            tell('small');
+            await delay(700);
+            assert(player.get_frame_rect().width === 240, 'Shrinking was undone');
+            tell('normal');
+            await delay(400);
+            assert(home.equal(player.get_frame_rect()), 'Growing back was undone');
+        }
+        tell('small');
+        await delay(900);
+        assert(player.get_frame_rect().width === 240, `PiP has the wrong size ${player.get_frame_rect().width}×${player.get_frame_rect().height}, before ${home.width}×${home.height}`);
+        checkCorner(player, 'top-left');
+        assert(player.is_above() && player.is_on_all_workspaces(), 'New title did not make it PiP');
+        // The lock screen turns extensions off and on again.
+        this.disable();
+        assert(!player.is_above(), 'Disabling left PiP above');
+        super.enable();
+        await delay(300);
+        assert(player.is_above(), 'PiP lost after enabling again');
+        tell('normal');
+        await delay(500);
+        assert(player.get_frame_rect().width === 320, 'Window did not grow back');
+        assert(!player.is_above() && !player.is_on_all_workspaces(), 'PiP attributes stayed');
+        player.delete(global.get_current_time());
+        await until(() => !this._tracked.has(player), 'Closed window still tracked');
+        console.log('PiP test passed requested shape, PiP by title and back');
+    }
+
+    // The next video has another shape
+    async checkShape(player, tell) {
+        const actor = player.get_compositor_private();
+        const middle = ({ x, y, width, height }) => [x + width / 2, y + height / 2];
+        const change = async (name, ratio) => {
+            const from = player.get_frame_rect();
+            const widths = [];
+            const sizes = [];
+            const paint = global.stage.connect('after-paint', () =>
+                widths.push(player.get_frame_rect().width * actor.scale_x));
+            const size = player.connect('size-changed', () => sizes.push(player.get_frame_rect().width));
+            tell(name);
+            await delay(900);
+            global.stage.disconnect(paint);
+            player.disconnect(size);
+            const to = player.get_frame_rect();
+            checkRatio(player, ratio);
+            assert(sizes.length === 1, 'The app had to draw more than one size ' + sizes);
+            assert(Math.abs(to.width * to.height / from.width / from.height - 1) < 0.02, 'Area changed');
+            assert(middle(from).every((value, i) => Math.abs(value - middle(to)[i]) <= 1), 'Middle moved');
+            const sign = Math.sign(to.width - from.width);
+            const steps = widths.slice(1).map((width, i) => (width - widths[i]) * sign);
+            assert(steps.every(step => step > -0.01), 'Went back ' + widths);
+            assert(steps.filter(step => step > 0.01).length >= 5, 'Too few steps ' + widths);
+            assert(actor.scale_x === 1 && actor.translation_x === 0, 'Animation left something behind');
+        };
+        await change('square', 1);
+        await change('shaped', 16 / 9);
+
+        // A new shape while the last one is still on its way
+        tell('square');
+        await delay(120);
+        tell('shaped');
+        await delay(900);
+        checkRatio(player, 16 / 9);
+        assert(actor.scale_x === 1, 'Interrupted animation left something behind');
+
+        // Others decide the size of tiled and maximized windows
+        player.isTiled = true;
+        const tiled = player.get_frame_rect();
+        tell('square');
+        await delay(600);
+        assert(tiled.equal(player.get_frame_rect()), 'Tiled window was resized');
+        player.isTiled = false;
+        tell('shaped');
+        await delay(600);
+        player.maximize();
+        await delay(500);
+        tell('square');
+        await delay(500);
+        assert(player.maximized_horizontally, 'Maximized window was resized');
+        player.unmaximize();
+        await delay(1200);
+        checkRatio(player, 1);
+        tell('shaped');
+        await delay(700);
+        checkRatio(player, 16 / 9);
+        console.log('PiP test passed next shape, interrupted, tiled and maximized');
+    }
+
     async runTests() {
         const modified = GLib.getenv('PIP_TEST_NO_HOOK') === '1';
         const hook = GObject.signal_lookup('pip-before-client-scroll', Clutter.Stage.$gtype);
@@ -100,6 +340,8 @@ export default class TestManager extends Manager {
         await delay(500);
         Main.overview.hide();
         await until(() => !Main.overview.visible && !Main.modalCount, 'Shell still modal');
+        if (GLib.getenv('PIP_TEST_CHROME') === '1')
+            return checkChrome(this);
         const other = await launch('Normal', 'org.example.PipTest');
         const opening = [];
         const paintId = global.stage.connect('after-paint', () => {
@@ -118,6 +360,15 @@ export default class TestManager extends Manager {
         assert(global.display.focus_window === other, 'Focus was not returned');
         console.log('PiP test passed opening, attributes and focus');
 
+        await checkCorners(pip, true);
+        this._settings.set_boolean('rounded-corners', false);
+        await delay(100);
+        await checkCorners(pip, false);
+        this._settings.set_boolean('rounded-corners', true);
+        await delay(100);
+        await checkCorners(pip, true);
+        console.log('PiP test passed painted corners and live toggle');
+
         const seat = global.stage.get_context().get_backend().get_default_seat();
         const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
         const now = GLib.get_monotonic_time;
@@ -131,6 +382,16 @@ export default class TestManager extends Manager {
             await delay(80);
             assert(window.has_pointer(), 'Pointer missed PiP');
         };
+        // A regular press has no grab-op-end to trigger focus restoration.
+        await hover();
+        pointer.notify_button(now(), 1, Clutter.ButtonState.PRESSED);
+        await delay(150);
+        assert(global.display.focus_window === pip && !this._grabbedWindow,
+            'Focus returned before the client could request a resize');
+        pointer.notify_button(now(), 1, Clutter.ButtonState.RELEASED);
+        await until(() => global.display.focus_window === other, 'Focus stuck after plain click');
+        console.log('PiP test passed held press and focus return without a grab');
+
         const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         if (modified) {
             keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
@@ -215,6 +476,66 @@ export default class TestManager extends Manager {
         assert(global.display.focus_window === other, 'Focus was not returned after drag');
         console.log('PiP test passed drag snap and focus');
 
+        // Super + middle button initiates a real Mutter resize, even on an
+        // undecorated client. Inspect every committed size, including mid-grab.
+        for (const edge of ['right', 'bottom', 'corner', 'top-left']) {
+            const reverse = edge === 'top-left';
+            const start = pip.get_frame_rect();
+            const x = start.x + (reverse ? 15 : edge === 'bottom' ? start.width / 2 : start.width - 15);
+            const y = start.y + (reverse ? 15 : edge === 'right' ? start.height / 2 : start.height - 15);
+            pointer.notify_absolute_motion(now(), x, y);
+            keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
+            await delay(90);
+            pointer.notify_button(now(), Meta.prefs_get_mouse_button_resize(), Clutter.ButtonState.PRESSED);
+            await delay(90);
+            const sizes = [];
+            const id = pip.connect('size-changed', () => {
+                const { width, height } = pip.get_frame_rect();
+                sizes.push([width, height]);
+            });
+            for (let i = 1; i <= 8; i++) {
+                pointer.notify_absolute_motion(now(), x + 12 * i, y + 3 * i);
+                await delay(40);
+            }
+            assert(this._grabbedWindow === pip, 'Resize grab did not start');
+            pointer.notify_button(now(), Meta.prefs_get_mouse_button_resize(), Clutter.ButtonState.RELEASED);
+            keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
+            await delay(500);
+            pip.disconnect(id);
+            console.log('PiP test resize', edge, JSON.stringify(sizes));
+            assert(sizes.length >= 3, 'Too few resize steps');
+            if (Meta.ExternalConstraintInfo?.prototype.set_rect) {
+                assert(sizes.every(([w, h], i) => Math.abs(h - w * 9 / 16) <= 0.6 &&
+                    (i === 0 || (w - sizes[i - 1][0]) * (reverse ? -1 : 1) >= 0)),
+                'Ratio drift or reversal during drag');
+            }
+            checkRatio(pip, 16 / 9);
+            checkCorner(pip, 'top-left');
+            await checkCorners(pip, true);
+        }
+        await this.checkPlayer(pointer, keyboard, now);
+        this._settings.set_boolean('lock-aspect-ratio', false);
+        pip.move_resize_frame(true, 20, 52, 330, 250);
+        await delay(350);
+        checkRatio(pip, 330 / 250);
+        pip.move_resize_frame(true, 20, 52, 320, 180);
+        await delay(350);
+        this._settings.set_boolean('lock-aspect-ratio', true);
+        pip.move_resize_frame(true, 20, 52, 400, 180);
+        await delay(350);
+        checkRatio(pip, 16 / 9);
+        assert(pip.get_frame_rect().width === 400, 'Width-only resize ignored');
+        pip.make_fullscreen();
+        await delay(550);
+        assert(pip.is_fullscreen() && !pip.get_compositor_private().get_effect('auto-pip-rounded-corners'),
+            'Browser mask still applied in fullscreen');
+        pip.unmake_fullscreen();
+        await delay(700);
+        checkRatio(pip, 16 / 9);
+        await checkCorners(pip, true);
+        checkCorner(pip, 'top-left');
+        console.log('PiP test passed aspect lock, resize gestures, fullscreen and live toggle');
+
         this._settings.set_int('offset', 45);
         this._settings.set_string('corner', 'top-right');
         this._settings.set_boolean('always-on-top', false);
@@ -297,6 +618,9 @@ export default class TestManager extends Manager {
         other.move_resize_frame(true, 100, 100, 480, 290);
         await delay(500);
         assert(other.is_above(), 'Hysteresis failed');
+        checkRatio(other, 16 / 9);
+        assert(!other.get_compositor_private().get_effect('auto-pip-rounded-corners'),
+            'Selected application received browser corner mask');
         other.move_resize_frame(true, 100, 100, 640, 450);
         await delay(500);
         assert(!other.is_above() && !other.is_on_all_workspaces(), 'Large window still pinned');
@@ -307,6 +631,9 @@ export default class TestManager extends Manager {
         this._settings.set_strv(appsKey, []);
         assert(!other.is_above() && !other.is_on_all_workspaces(), 'Removed app still pinned');
         assert(pip.is_above(), 'Browser PiP lost when app list cleared');
+        other.move_resize_frame(true, 100, 100, 400, 250);
+        await delay(250);
+        checkRatio(other, 400 / 250);
         this._settings.reset('auto-pip-size');
         this._settings.reset(appsKey);
         console.log('PiP test passed live app selection, custom size and removal');
@@ -330,10 +657,17 @@ export default class TestManager extends Manager {
             const player = findPlayer(welcome);
             welcome.delete(Math.floor(now() / 1000) >>> 0);
             await delay(1300);
+            const natural = player.get_frame_rect();
+            const ratio = natural.width / natural.height;
             const before = await playbackPosition();
-            await checkSlide(player, () => player.move_resize_frame(true, 100, 100, 380, 220),
-                'top-right', 45);
+            // Resize in place. A separate move before the Wayland buffer arrives
+            // would add an unrelated backwards step to the sampled slide.
+            await checkSlide(player, () => player.move_resize_frame(true,
+                natural.x, natural.y, 380, 220), 'top-right', 45);
             assert(player.is_above() && player.is_on_all_workspaces(), 'Video did not enter PiP');
+            checkRatio(player, ratio);
+            assert(!player.get_compositor_private().get_effect('auto-pip-rounded-corners'),
+                'Showtime received a second corner mask');
             this._settings.set_boolean('do-not-show-on-overview', true);
             if (modified)
                 keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
@@ -365,6 +699,7 @@ export default class TestManager extends Manager {
             player.unmake_fullscreen();
             await delay(700);
             checkCorner(player, 'top-right', 45);
+            checkRatio(player, ratio);
             assert(player.is_above(), 'Video did not return to PiP from fullscreen');
             player.delete(Math.floor(now() / 1000) >>> 0);
             await until(() => !findPlayer(), 'Video player did not close');
@@ -378,6 +713,7 @@ export default class TestManager extends Manager {
         this._settings.set_string('corner', 'bottom-left');
         await delay(90);
         super.disable();
+        assert(!actor.get_effect('auto-pip-rounded-corners'), 'Corner mask leaked on disable');
         const stopped = pip.get_frame_rect();
         await delay(450);
         assert(pip.get_frame_rect().x === stopped.x && pip.get_frame_rect().y === stopped.y,

@@ -1,5 +1,6 @@
 {
   "description": "Slide picture-in-picture windows between corners with the scroll wheel, snap after dragging, and keep keyboard focus in your other apps.",
+  "follows-title": true,
   "gettext-domain": "auto-pip-manager-never-focus@saint.local",
   "name": "Auto PiP Manager (Never Focus fork)",
   "settings-schema": "org.gnome.shell.extensions.auto-pip-manager-never-focus",

@@ -31,11 +31,16 @@ gsettings set org.gnome.shell enabled-extensions "['$uuid']"
 gsettings set org.gnome.shell welcome-dialog-last-shown-version "'999.0'"
 gsettings set org.gnome.desktop.interface enable-animations true
 gsettings set org.gnome.desktop.interface enable-hot-corners false
+export PIP_TEST_MONITOR=1280x800@60
+if [[ ${PIP_TEST_CHROME:-0} == 1 ]]; then
+    export PIP_TEST_MONITOR=1920x1200@60
+    gsettings set org.gnome.desktop.interface text-scaling-factor 1.2
+fi
 if ! timeout -k 3 75 dbus-run-session -- bash -eu -c '
     hook="$HOME/hook.so"
     if [[ ${PIP_TEST_NO_HOOK:-0} == 1 ]]; then hook=""; fi
     LD_PRELOAD="$hook" gnome-shell --wayland --headless --no-x11 \
-        --virtual-monitor 1280x800@60 --wayland-display "$WAYLAND_DISPLAY" --force-animations &
+        --virtual-monitor "$PIP_TEST_MONITOR" --wayland-display "$WAYLAND_DISPLAY" --force-animations &
     shell=$!
     trap "kill $shell 2>/dev/null || true; wait $shell || true" EXIT
     until [[ -e "$HOME/result" ]]; do

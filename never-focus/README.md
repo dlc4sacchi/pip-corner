@@ -20,13 +20,36 @@ in **General** to move an open player immediately. Slides follow the display
 frame clock and respect GNOME’s animation and reduced motion settings.
 
 **Never in Focus** returns keyboard input to the last suitable window on the
-current workspace. While dragging, you keep control of the player until you
-let go. If there is no other window, the extension clears keyboard focus.
+current workspace. When you press a PiP control or drag a resize handle,
+focus returns after you release the button. If there is no other window,
+the extension clears keyboard focus.
 
 **Always on Top** and **Always Visible on All Workspaces** are on by default.
 Enable **Do Not Show on Overview** to fade PiP out as you enter Overview and
 back in as you leave. The fade follows your gesture in either direction.
 PiP stays out of workspace previews and thumbnails.
+
+## Video shape
+
+Both switches are on by default in **General** and apply to open windows.
+
+- **Round Browser PiP Corners** gives browser PiP windows a 12-pixel radius.
+  Apps in **Automatic PiP** keep their own corners.
+- **Lock Aspect Ratio** keeps each PiP window in proportion as you resize it.
+  Browser PiP uses its opening proportions. For an app such as Showtime,
+  start with the video filling the player before shrinking it into PiP.
+  GNOME 51 applies the lock during the drag. Earlier versions adjust on release.
+
+The lock prevents new black bars caused by resizing. It cannot remove bars
+encoded in a video or override an app’s size limits. If the video changes
+shape, turn the lock off, resize to fit, then turn it back on.
+
+On GNOME 51, a GTK app can ask for a shape itself. Its normal window then keeps
+that shape while you drag an edge, and glides to the next one when the video changes.
+Tiled, maximized and fullscreen windows are left alone. To support this, add a
+stateful window action called `aspect-ratio` that holds width divided by height as
+a double, or `0` for any shape. An app can also turn its open window into PiP by
+changing the title to `Picture-in-Picture`.
 
 ## Automatic PiP for selected apps
 
@@ -94,7 +117,9 @@ The headless tests run a separate GNOME Shell with a virtual 1280×800 monitor,
 temporary home, isolated D-Bus session, GTK test windows and virtual input.
 They require GNOME Shell, GJS, GTK 4, a C compiler, gettext and dbus-run-session.
 The tests sample painted window positions, visibility and opacity, and exercise
-focus, gestures, drag snapping, the app picker, resizing, preferences and cleanup.
+focus, gestures, drag snapping, the app picker, preferences and cleanup.
+They also sample all four painted corners and check window proportions during
+edge and corner resizes.
 If Showtime and the GNOME Help sample video are available, the tests also check
 playback during PiP transitions and fullscreen restoration. Set `PIP_TEST_VIDEO`
 to an absolute video path to use a different local clip.
@@ -104,6 +129,12 @@ gjs -m tests/placement.js
 ./tests/headless.sh
 PIP_TEST_NO_HOOK=1 ./tests/headless.sh
 ```
+
+Run `PIP_TEST_CHROME=1 ./tests/headless.sh` for the Chrome resize regression
+test. It uses `google-chrome` with a disposable profile and a 1920×1200 virtual
+monitor. It briefly pauses the test browser after each press to exercise a
+delayed Wayland resize request. The test checks that edge and corner drags
+leave the maximized or fullscreen browser window in place and restore focus.
 
 To try the same extension in a visible nested Shell, run `./tests/playground.sh`
 from a Wayland session with Mutter Devkit installed. Click **Open PiP** for a
