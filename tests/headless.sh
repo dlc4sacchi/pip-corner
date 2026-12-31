@@ -33,6 +33,7 @@ fi
 dest="$XDG_DATA_HOME/gnome-shell/extensions/$uuid"
 mv "$dest/extension.js" "$dest/manager.js"
 cp tests/shell.js "$dest/extension.js"
+cp -r tests/shell "$dest/"
 mv "$dest/prefs.js" "$dest/preferences.js"
 cp tests/preferences.js "$dest/prefs.js"
 mkdir -p "$XDG_DATA_HOME/applications"

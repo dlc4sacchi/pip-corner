@@ -159,12 +159,35 @@ Don't link your checkout into the extensions folder. GNOME Shell keeps the setti
 schema open and crashes if a build rewrites it. Run `./install.sh` again to install
 your changes as a separate copy, then log out and back in.
 
+### Window lifecycle
+
+`extension.js` keeps one record per normal window. It watches for title and
+aspect ratio changes even when the window is outside PiP. The record's
+`pip` field has three possible states.
+
+| State | Example | What stays attached |
+| --- | --- | --- |
+| Absent | Ordinary app window | Window signals and any app-requested aspect ratio |
+| Eligible, inactive | Fullscreen player or selected app above the size limit | PiP detection and sizing rules |
+| Active | Floating browser PiP | Corner placement, focus handling and the selected visual effects |
+
+`_setActive()` handles both entry and exit. `_unwatchWindow()` removes PiP
+eligibility. `_forgetWindow()` releases the window entirely on close or disable.
+Only the last active PiP disconnects the scroll handler.
+
+Keep geometry calculations in [placement.js](placement.js), client size
+constraints in [aspect.js](aspect.js), and animation cleanup in
+[motion.js](motion.js). When porting to a new Shell version, check the
+workspace and thumbnail methods in [overview.js](overview.js) and run the
+[Overview tests](tests/shell/overview.js) as part of the PiP suite.
+
+### Running tests
+
 Build and test the standalone ZIP without compiling the optional scroll helper.
+The pack command writes the ZIP in the checkout and leaves your installation alone.
 
 ```sh
-gnome-extensions pack --force --podir=po --extra-source=LICENSE \
-    --extra-source=placement.js --extra-source=aspect.js \
-    --extra-source=corners.js --extra-source=titles.js .
+./install.sh --pack
 PIP_TEST_ZIP="$PWD/pip-corner@dlc4sacchi.github.io.shell-extension.zip" \
     PIP_TEST_PART=pip ./tests/headless.sh
 ```
@@ -181,9 +204,13 @@ playback during PiP transitions and fullscreen restoration. Set `PIP_TEST_VIDEO`
 to an absolute video path to use a different local clip.
 
 ```sh
-./tests/all.sh        # everything, two at a time
+./tests/all.sh        # standard groups, two at a time
 ./tests/headless.sh   # one full run with its log
 ```
+
+For a focused check, set `PIP_TEST_PART` to `pip`, `player`, `browser` or
+`tiling` when running `./tests/headless.sh`. Geometry tests also run on their
+own with `gjs -m tests/placement.js`.
 
 If [Tiling Assistant](https://extensions.gnome.org/extension/3733/tiling-assistant/) is
 installed, `./tests/all.sh` also checks that both extensions work together.

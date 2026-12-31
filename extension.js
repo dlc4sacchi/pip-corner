@@ -3,18 +3,22 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
-import St from 'gi://St';
-import { Extension, InjectionManager } from 'resource:///org/gnome/shell/extensions/extension.js';
+import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 import { TransientSignalHolder } from 'resource:///org/gnome/shell/misc/signalTracker.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { Workspace } from 'resource:///org/gnome/shell/ui/workspace.js';
-import { WorkspaceThumbnail } from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
 import {
     correctAspect, fitWindow, followApp, isTiled, normalSize, setAspectLock, shapedFrame, unfollowApp,
 } from './aspect.js';
+import { moveToCorner, resizeWindow, stopMotion } from './motion.js';
+import { Overview } from './overview.js';
 import { syncCorners } from './corners.js';
 import { CORNERS, cornerPosition, fitsAutoPiP, nearestCorner, rotateCorner } from './placement.js';
 import { isPiPTitle } from './titles.js';
+
+// Let a player commit its own size first when it opens or leaves fullscreen.
+const PLAYER_SETTLE_MS = 300;
+// Some players change their title without ever sending a new frame size.
+const TITLE_RESIZE_TIMEOUT_MS = 200;
 
 const POINTER_BUTTONS = Clutter.ModifierType.BUTTON1_MASK |
     Clutter.ModifierType.BUTTON2_MASK | Clutter.ModifierType.BUTTON3_MASK |
@@ -35,130 +39,11 @@ function containsPoint(rect, x, y) {
         y >= rect.y && y < rect.y + rect.height;
 }
 
-function prefersReducedMotion() {
-    return St.ReducedMotion && St.Settings.get().reduced_motion === St.ReducedMotion.REDUCE;
-}
-
-function stopMotion(state) {
-    state.timeline?.stop();
-    state.timeline = null;
-}
-
-function clearOverviewClone(state) {
-    state.overviewClone?.destroy();
-    state.overviewClone = null;
-}
-
-function moveToCorner(window, state, corner, offset, animate = true) {
-    stopMotion(state);
-    state.corner = corner;
-    const frame = window.get_frame_rect();
-    if (!frame.width || !frame.height)
-        return;
-
-    const area = window.get_work_area_current_monitor();
-    const target = cornerPosition(corner, offset, area, frame);
-    const dx = target.x - frame.x;
-    const dy = target.y - frame.y;
-    const distance = Math.hypot(dx, dy);
-    if (!distance)
-        return;
-
-    const actor = window.get_compositor_private();
-    const settings = St.Settings.get();
-    if (!animate || !actor?.mapped || !settings.enable_animations || prefersReducedMotion() || distance < 2) {
-        window.move_frame(true, target.x, target.y);
-        return;
-    }
-
-    // Follow the compositor clock. Moving the real frame keeps input and shadows
-    // aligned, even if a drag interrupts the slide or Shell is animating a map.
-    const duration = Math.min(350, 130 + 6 * Math.sqrt(distance));
-    const timeline = Clutter.Timeline.new_for_actor(actor,
-        Math.max(1, Math.round(duration * settings.slow_down_factor)));
-    state.timeline = timeline;
-    timeline.set_progress_mode(Clutter.AnimationMode.EASE_IN_OUT_SINE);
-    let lastX = frame.x;
-    let lastY = frame.y;
-    timeline.connect('new-frame', () => {
-        const progress = timeline.get_progress();
-        const x = Math.round(frame.x + dx * progress);
-        const y = Math.round(frame.y + dy * progress);
-        if (x !== lastX || y !== lastY) {
-            lastX = x;
-            lastY = y;
-            window.move_frame(true, x, y);
-        }
-    });
-    timeline.connect('completed', () => {
-        state.timeline = null;
-    });
-    timeline.start();
-}
-
-// Go from one shape to another in the compositor, like Shell does for maximizing. The app
-// draws just once in the new size, so the motion stays smooth while it loads a video.
-function resizeWindow(window, state, target) {
-    const actor = window.get_compositor_private();
-    const from = window.get_frame_rect();
-    const move = () =>
-        window.move_resize_frame(true, target.x, target.y, target.width, target.height);
-    state.stopResize?.();
-    if (!actor?.mapped || Main.overview.visible || prefersReducedMotion() ||
-        !St.Settings.get().enable_animations) {
-        move();
-        return;
-    }
-
-    const before = new St.Widget({ content: actor.paint_to_content(from) });
-    before.set_offscreen_redirect(Clutter.OffscreenRedirect.ALWAYS);
-    before.set_position(from.x, from.y);
-    before.set_size(from.width, from.height);
-    let timeoutId = 0;
-    const stop = state.stopResize = () => {
-        if (state.stopResize !== stop)
-            return;
-        state.stopResize = null;
-        if (timeoutId)
-            GLib.Source.remove(timeoutId);
-        before.destroy();
-        actor.remove_all_transitions();
-        actor.set({ scale_x: 1, scale_y: 1, translation_x: 0, translation_y: 0 });
-    };
-    // The app can refuse.
-    timeoutId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 1000, () => {
-        timeoutId = 0;
-        stop();
-    });
-    actor.connectObject('destroy', stop, before);
-    window.connectObject('size-changed', () => {
-        window.disconnectObject(before);
-        GLib.Source.remove(timeoutId);
-        timeoutId = 0;
-        const to = window.get_frame_rect();
-        const scaleX = to.width / from.width;
-        const scaleY = to.height / from.height;
-        const motion = { duration: 250, mode: Clutter.AnimationMode.EASE_OUT_QUAD };
-        actor.get_parent().insert_child_above(before, actor);
-        before.ease({ x: to.x, y: to.y, scale_x: scaleX, scale_y: scaleY, opacity: 0, ...motion });
-        actor.set({
-            scale_x: 1 / scaleX,
-            scale_y: 1 / scaleY,
-            translation_x: from.x - to.x,
-            translation_y: from.y - to.y,
-        });
-        actor.ease({
-            scale_x: 1, scale_y: 1, translation_x: 0, translation_y: 0, ...motion, onStopped: stop,
-        });
-    }, before);
-    move();
-}
-
 export default class PipCorner extends Extension {
     enable() {
         this._settings = this.getSettings();
-        this._windows = new Map();
-        // Any window may ask to keep a shape, or turn into PiP and back.
+        // A window lives here from map to unmanage. Its optional pip state lasts
+        // only while the title, class or Automatic PiP list makes it eligible.
         this._tracked = new Map();
         this._autoApps = new Set(this._settings.get_strv('auto-pip-apps'));
         this._focusRestoreId = 0;
@@ -166,8 +51,7 @@ export default class PipCorner extends Extension {
         this._savingCorner = false;
         this._wheelTime = null;
         this._signals = new TransientSignalHolder();
-        this._injections = new InjectionManager();
-        this._installOverviewFilters();
+        this._overview = new Overview(this._signals);
 
         this._settings.connectObject('changed', (_settings, key) => this._settingChanged(key),
             this._signals);
@@ -175,28 +59,25 @@ export default class PipCorner extends Extension {
             'notify::focus-window', () => this._queueFocusRestore(),
             'grab-op-begin', (_display, window, op) => {
                 this._grabbedWindow = window;
-                const state = this._windows.get(window);
                 const tracked = this._tracked.get(window);
-                if (tracked) {
-                    tracked.resizing = !isMove(op);
-                    tracked.stopResize?.();
-                }
-                if (state) {
-                    state.resizing = !isMove(op);
-                    stopMotion(state);
-                }
+                if (!tracked)
+                    return;
+                tracked.resizing = !isMove(op);
+                tracked.stopResize?.();
+                if (tracked.pip)
+                    stopMotion(tracked.pip);
             },
             // After a tiling extension has placed the dragged window
             'grab-op-end', (_display, window, op) => this._endGrab(window, op),
             GObject.ConnectFlags.AFTER,
             'window-entered-monitor', (_display, _monitor, window) => {
-                const state = this._windows.get(window);
+                const state = this._pip(window);
                 if (state?.active && this._grabbedWindow !== window)
                     state.corner = this._freeCorner(window, state.corner);
                 this._updateWindow(window);
             },
             'workareas-changed', () => {
-                for (const window of this._windows.keys())
+                for (const [window] of this._pipWindows())
                     this._updateWindow(window);
             }, this._signals);
         global.workspace_manager.connectObject('workspace-switched',
@@ -206,10 +87,21 @@ export default class PipCorner extends Extension {
             this._addWindow(actor.get_meta_window(), true), this._signals);
 
         // Shell can shut down without disabling extensions first.
-        global.connectObject('shutdown', () => this._syncScroll(false), this._signals);
+        global.connectObject('shutdown', () => this._disconnectScroll(), this._signals);
         for (const actor of global.get_window_actors())
             this._addWindow(actor.get_meta_window(), false);
         this._queueFocusRestore();
+    }
+
+    _pip(window) {
+        return this._tracked.get(window)?.pip;
+    }
+
+    *_pipWindows() {
+        for (const [window, tracked] of this._tracked) {
+            if (tracked.pip)
+                yield [window, tracked.pip];
+        }
     }
 
     _addWindow(window, opening) {
@@ -217,22 +109,27 @@ export default class PipCorner extends Extension {
             return;
 
         // A window can already be small when the screen is unlocked.
-        const tracked = { owner: new GObject.Object(), small: isPiPTitle(window.get_title()), home: null };
+        const tracked = {
+            owner: new GObject.Object(),
+            titleIsPiP: isPiPTitle(window.get_title()),
+            home: null,
+            pip: null,
+        };
         this._tracked.set(window, tracked);
         followApp(window, tracked, previous => {
-            const state = this._windows.get(window);
+            const state = tracked.pip;
             if (state && state.managed !== tracked.managed) {
                 setAspectLock(window, state, false);
                 this._syncAspectLock(window, state);
                 this._syncCorners(window, state, state.active);
             }
             // An app that just started asking may still be busy with its own size.
-            if (tracked.ratio && tracked.ratio !== previous)
-                this._queueShape(window, tracked, previous ? 0 : 300);
+            if (tracked.ratio !== previous)
+                this._queueShape(window, tracked, previous ? 0 : PLAYER_SETTLE_MS);
         });
         const restored = () => {
             tracked.stopResize?.();
-            this._queueShape(window, tracked, 300);
+            this._queueShape(window, tracked);
             this._updateWindow(window);
         };
         window.connectObject(
@@ -241,7 +138,7 @@ export default class PipCorner extends Extension {
             'size-changed', () => {
                 if (tracked.shapeLater && normalSize(window) && this._grabbedWindow !== window)
                     return restored();
-                const state = this._windows.get(window);
+                const state = tracked.pip;
                 if (state?.effect && this._grabbedWindow === window)
                     this._syncCorners(window, state, normalSize(window));
                 if (state)
@@ -255,9 +152,9 @@ export default class PipCorner extends Extension {
     }
 
     _forgetWindow(window, restore = false) {
-        if (this._windows.has(window))
-            this._unwatchWindow(window, restore);
         const tracked = this._tracked.get(window);
+        if (tracked.pip)
+            this._unwatchWindow(window, restore);
         this._tracked.delete(window);
         this._stopWaiting(window, tracked);
         if (tracked.shapeId)
@@ -268,16 +165,19 @@ export default class PipCorner extends Extension {
     }
 
     // Give a window the shape its app asks for, unless something else decides its size.
-    _queueShape(window, tracked, delay) {
+    _queueShape(window, tracked, delay = PLAYER_SETTLE_MS) {
+        if (tracked.shapeId) {
+            GLib.Source.remove(tracked.shapeId);
+            tracked.shapeId = 0;
+        }
+        tracked.shapeLater = false;
         if (!tracked.ratio)
             return;
-        if (tracked.shapeId)
-            GLib.Source.remove(tracked.shapeId);
         tracked.shapeId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, delay, () => {
             tracked.shapeId = 0;
             tracked.shapeLater = this._grabbedWindow === window || !normalSize(window);
-            if (!tracked.ratio || tracked.small || tracked.waitId || tracked.shapeLater ||
-                this._windows.get(window)?.active || !window.allows_resize())
+            if (!tracked.ratio || tracked.titleIsPiP || tracked.waitId || tracked.shapeLater ||
+                tracked.pip?.active || !window.allows_resize())
                 return;
             const target = shapedFrame(window, tracked.ratio);
             if (target)
@@ -286,16 +186,16 @@ export default class PipCorner extends Extension {
     }
 
     _titleChanged(window, tracked) {
-        const small = isPiPTitle(window.get_title());
-        if (small === tracked.small)
+        const enteringPiP = isPiPTitle(window.get_title());
+        if (enteringPiP === tracked.titleIsPiP)
             return;
 
-        tracked.small = small;
-        tracked.inPlace = small;
+        tracked.titleIsPiP = enteringPiP;
+        tracked.inPlace = enteringPiP;
         tracked.stopResize?.();
-        if (small)
+        if (enteringPiP)
             tracked.home = normalSize(window) ? window.get_frame_rect() : null;
-        if (this._windows.has(window))
+        if (tracked.pip)
             this._unwatchWindow(window, true);
 
         // Moving a window while its app changes the size can bring the old size back.
@@ -304,14 +204,14 @@ export default class PipCorner extends Extension {
             const { home } = tracked;
             this._stopWaiting(window, tracked);
             // Also give back the size. Growing apps can pass through a smaller one first.
-            if (!small && home && normalSize(window))
+            if (!enteringPiP && home && normalSize(window))
                 window.move_resize_frame(true, home.x, home.y, home.width, home.height);
             this._watchWindow(window, false);
             // The app may have changed its shape in the meantime.
-            this._queueShape(window, tracked, 300);
+            this._queueShape(window, tracked);
         };
         tracked.resizedId = window.connect('size-changed', resized);
-        tracked.waitId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 200, () => {
+        tracked.waitId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, TITLE_RESIZE_TIMEOUT_MS, () => {
             tracked.waitId = 0;
             resized();
         });
@@ -339,16 +239,25 @@ export default class PipCorner extends Extension {
     }
 
     _watchWindow(window, opening) {
-        if (this._windows.has(window))
+        const tracked = this._tracked.get(window);
+        if (tracked.pip || tracked.waitId)
             return;
 
-        const auto = !this._tracked.get(window).small && !hasPiPClass(window);
+        const auto = !tracked.titleIsPiP && !hasPiPClass(window);
         if (auto && !this._matchesAutoApp(window))
             return;
 
-        const state = { auto, active: false, madeAbove: false, madeSticky: false };
-        state.limit = this._settings.get_int('auto-pip-size');
-        this._windows.set(window, state);
+        const state = {
+            auto,
+            active: false,
+            madeAbove: false,
+            madeSticky: false,
+            limit: this._settings.get_int('auto-pip-size'),
+            get resizing() {
+                return tracked.resizing;
+            },
+        };
+        tracked.pip = state;
         this._syncAspectLock(window, state);
         // Client-side decorations can shift the frame as Shell finishes
         // restoring a fullscreen window, without another size change.
@@ -400,7 +309,7 @@ export default class PipCorner extends Extension {
     _freeCorner(window, preferred, step = 1, reassign = false) {
         const occupied = new Set();
         const sticky = window.is_on_all_workspaces() || this._settings.get_boolean('always-on-all-workspaces');
-        for (const [other, state] of this._windows) {
+        for (const [other, state] of this._pipWindows()) {
             if (other === window && reassign)
                 break;
             if (other !== window && state.active && other.get_monitor() === window.get_monitor() &&
@@ -417,12 +326,11 @@ export default class PipCorner extends Extension {
     }
 
     _updateWindow(window, opening = false) {
-        const state = this._windows.get(window);
+        const state = this._pip(window);
         if (!state || this._grabbedWindow === window)
             return;
 
         const frame = window.get_frame_rect();
-        const area = window.get_work_area_current_monitor();
         const valid = normalSize(window) && frame.width > 0 && frame.height > 0;
         if (!valid && state.active)
             state.entrySize = frame;
@@ -430,7 +338,7 @@ export default class PipCorner extends Extension {
         // resize just past the entry threshold. Use the usual exit tolerance.
         const entering = state.entrySize?.width === frame.width && state.entrySize.height === frame.height;
         const active = valid && (!state.auto ||
-            fitsAutoPiP(area, frame, state.active || entering, state.limit));
+            fitsAutoPiP(window.get_work_area_current_monitor(), frame, state.active || entering, state.limit));
         // On unfullscreen, notify::fullscreen precedes the restored Wayland buffer.
         if (valid && !window.is_monitor_sized()) {
             state.entrySize = null;
@@ -440,19 +348,7 @@ export default class PipCorner extends Extension {
             correctAspect(window, state, frame);
         }
         if (active !== state.active) {
-            state.active = active;
-            this._syncScroll();
-            if (active)
-                state.corner = this._freeCorner(window, this._settings.get_string('corner'));
-            this._syncAttributes(window, state);
-            if (this._settings.get_boolean('do-not-show-on-overview'))
-                this._refreshOverview(window, active);
-            if (active) {
-                this._queueFocusRestore();
-            } else {
-                stopMotion(state);
-                clearOverviewClone(state);
-            }
+            this._setActive(window, state, active);
         } else if (!active && state.madeSticky) {
             // It stayed on all workspaces while it was tiled.
             this._syncAttributes(window, state);
@@ -461,6 +357,24 @@ export default class PipCorner extends Extension {
             this._syncCorners(window, state, active);
         if (active)
             this._move(window, state, state.corner, !opening);
+    }
+
+    // A window can leave PiP temporarily (fullscreen, tiling) or permanently.
+    // In both cases release its live resources. A closed window needs no restore.
+    _setActive(window, state, active, restore = true) {
+        state.active = active;
+        this._syncScroll(active);
+        if (active)
+            state.corner = this._freeCorner(window, this._settings.get_string('corner'));
+        else
+            stopMotion(state);
+
+        if (restore)
+            this._syncAttributes(window, state);
+        const hidden = active && this._settings.get_boolean('do-not-show-on-overview');
+        this._overview.setHidden(window, hidden, restore);
+        if (active)
+            this._queueFocusRestore();
     }
 
     _syncAttributes(window, state) {
@@ -476,7 +390,7 @@ export default class PipCorner extends Extension {
         if (sticky && !window.is_on_all_workspaces()) {
             state.madeSticky = true;
             window.stick();
-        } else if (!sticky && state.madeSticky && !(isTiled(window) && this._windows.has(window))) {
+        } else if (!sticky && state.madeSticky && !(isTiled(window) && this._pip(window))) {
             // Tiling Assistant would let go of the window, so wait while we still manage it.
             state.madeSticky = false;
             window.unstick();
@@ -484,22 +398,14 @@ export default class PipCorner extends Extension {
     }
 
     _unwatchWindow(window, restore) {
-        const state = this._windows.get(window);
-        this._windows.delete(window);
-        if (state.active)
-            this._syncScroll();
+        const tracked = this._tracked.get(window);
+        const state = tracked.pip;
+        tracked.pip = null;
         window.get_compositor_private()?.disconnectObject(this._signals);
-        stopMotion(state);
-        clearOverviewClone(state);
+        if (state.active || state.madeSticky)
+            this._setActive(window, state, false, restore);
         setAspectLock(window, state, false);
         syncCorners(window, state, 0);
-        if (restore) {
-            const { active } = state;
-            state.active = false;
-            this._syncAttributes(window, state);
-            if (active && this._settings.get_boolean('do-not-show-on-overview'))
-                this._refreshOverview(window, false);
-        }
     }
 
     _settingChanged(key) {
@@ -511,7 +417,7 @@ export default class PipCorner extends Extension {
         }
         if (key === 'auto-pip-apps') {
             this._autoApps = new Set(this._settings.get_strv(key));
-            for (const [window, state] of this._windows) {
+            for (const [window, state] of this._pipWindows()) {
                 if (state.auto && !this._matchesAutoApp(window))
                     this._unwatchWindow(window, true);
             }
@@ -520,12 +426,12 @@ export default class PipCorner extends Extension {
             return;
         }
         if (key === 'lock-aspect-ratio') {
-            for (const [window, state] of this._windows)
+            for (const [window, state] of this._pipWindows())
                 this._syncAspectLock(window, state);
             return;
         }
         if (key === 'auto-pip-size') {
-            for (const [window, state] of this._windows) {
+            for (const [window, state] of this._pipWindows()) {
                 state.limit = this._settings.get_int(key);
                 if (state.auto)
                     this._updateWindow(window);
@@ -538,12 +444,11 @@ export default class PipCorner extends Extension {
         }
         if (this._savingCorner && key === 'corner')
             return;
-        for (const [window, state] of this._windows) {
+        for (const [window, state] of this._pipWindows()) {
             if (!state.active)
                 continue;
             if (key === 'do-not-show-on-overview') {
-                clearOverviewClone(state);
-                this._refreshOverview(window, this._settings.get_boolean(key));
+                this._overview.setHidden(window, this._settings.get_boolean(key));
             } else if (key === 'rounded-corners' || key === 'corner-radius') {
                 this._syncCorners(window, state, true);
             } else if (key === 'corner' || key === 'offset') {
@@ -565,20 +470,19 @@ export default class PipCorner extends Extension {
     _endGrab(window, op) {
         this._grabbedWindow = null;
         const tracked = this._tracked.get(window);
-        if (tracked) {
-            tracked.resizing = false;
-            // Dragging a maximized window makes it float.
-            if (tracked.shapeLater)
-                this._queueShape(window, tracked, 300);
-        }
-        const state = this._windows.get(window);
+        if (!tracked)
+            return;
+        const { resizing, pip: state } = tracked;
+        tracked.resizing = false;
+        // Dragging a maximized window makes it float.
+        if (tracked.shapeLater)
+            this._queueShape(window, tracked);
         if (!state)
             return;
 
-        if (state.resizing && state.browser && state.active && normalSize(window) &&
+        if (resizing && state.browser && state.active && normalSize(window) &&
             this._settings.get_boolean('remember-size'))
             this._settings.set_int('last-width', window.get_frame_rect().width);
-        state.resizing = false;
         if (state.active && isMove(op) && normalSize(window)) {
             const nearest = nearestCorner(window.get_work_area_current_monitor(), window.get_frame_rect());
             state.corner = this._freeCorner(window, nearest);
@@ -611,7 +515,7 @@ export default class PipCorner extends Extension {
         while (actor && !(actor instanceof Meta.WindowActor))
             actor = actor.get_parent();
         const window = actor?.get_meta_window();
-        const state = this._windows.get(window);
+        const state = this._pip(window);
         if (!state?.active || !containsPoint(window.get_frame_rect(), ...event.get_coords()))
             return Clutter.EVENT_PROPAGATE;
 
@@ -653,7 +557,7 @@ export default class PipCorner extends Extension {
 
     _queueFocusRestore() {
         if (this._focusRestoreId || !this._settings.get_boolean('never-in-focus') ||
-            !this._windows.get(global.display.focus_window)?.active)
+            !this._pip(global.display.focus_window)?.active)
             return;
 
         // Mutter is still changing the focus. Return it before the next key press is handled.
@@ -666,7 +570,7 @@ export default class PipCorner extends Extension {
     _restoreFocus() {
         const pip = global.display.focus_window;
         if (!this._settings.get_boolean('never-in-focus') || this._grabbedWindow === pip ||
-            !this._windows.get(pip)?.active)
+            !this._pip(pip)?.active)
             return;
 
         // Wayland clients request an edge resize *after* receiving the press.
@@ -682,7 +586,7 @@ export default class PipCorner extends Extension {
 
         const workspace = global.workspace_manager.get_active_workspace();
         const nextWindow = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, workspace)
-            .find(window => !this._windows.get(window)?.active && !window.minimized &&
+            .find(window => !this._pip(window)?.active && !window.minimized &&
                 window.located_on_workspace(workspace));
         const timestamp = global.display.get_current_time();
         if (nextWindow)
@@ -691,89 +595,15 @@ export default class PipCorner extends Extension {
             global.display.unset_input_focus(timestamp);
     }
 
-    _installOverviewFilters() {
-        const hidden = window => this._windows.get(window)?.active &&
-            this._settings.get_boolean('do-not-show-on-overview');
-        this._injections.overrideMethod(Workspace.prototype, '_isOverviewWindow',
-            original => function (window) {
-                return !hidden(window) && original.call(this, window);
-            });
-        this._injections.overrideMethod(WorkspaceThumbnail.prototype, '_isOverviewWindow',
-            original => function (actor) {
-                return !hidden(actor.get_meta_window()) && original.call(this, actor);
-            });
-
-        // Shell hides the entire desktop at the start of Overview. Filtered
-        // windows have no workspace preview to animate in its place.
-        this._overviewAdjustment = Main.overview._overview?.controls?._stateAdjustment;
-        if (this._overviewAdjustment) {
-            const sync = () => this._syncOverviewFade();
-            this._overviewAdjustment.connectObject('notify::value', sync, this._signals);
-            Main.overview.connectObject('showing', sync, 'hidden', sync, this._signals);
-        }
-    }
-
-    _syncOverviewFade() {
-        if (!this._settings.get_boolean('do-not-show-on-overview'))
-            return;
-
-        // Follow the same progress for keyboard activation, swipes and reversals.
-        // At the desktop and in the settled Overview there is no extra actor.
-        const progress = this._overviewAdjustment.value;
-        const scale = prefersReducedMotion() ? 1 : 1 - 0.12 * progress;
-        const workspace = global.workspace_manager.get_active_workspace();
-        for (const [window, state] of this._windows) {
-            if (!Main.overview.visible || progress >= 1 || !state.active ||
-                !window.showing_on_its_workspace() ||
-                !window.located_on_workspace(workspace)) {
-                clearOverviewClone(state);
-                continue;
-            }
-
-            if (!state.overviewClone) {
-                const source = window.get_compositor_private();
-                if (!source?.visible)
-                    continue;
-                const clone = new Clutter.Clone({ source, reactive: false });
-                // A corner slide can still be in progress when Overview opens.
-                for (const axis of ['x', 'y'])
-                    source.bind_property(axis, clone, axis, GObject.BindingFlags.SYNC_CREATE);
-                clone.set_pivot_point(0.5, 0.5);
-                Main.layoutManager.overviewGroup.add_child(clone);
-                state.overviewClone = clone;
-            }
-            const clone = state.overviewClone;
-            clone.opacity = Math.round(255 * (1 - progress));
-            clone.set_scale(scale, scale);
-        }
-    }
-
-    _refreshOverview(window, hide) {
-        // Update only existing previews. Synthetic workspace events also affect
-        // unrelated extensions and cause visible remove/add flicker.
-        if (!Main.overview.visible || Main.overview.closing)
-            return;
-        const visit = actor => {
-            if (actor instanceof Workspace || actor instanceof WorkspaceThumbnail) {
-                if (hide)
-                    actor._doRemoveWindow(window);
-                else
-                    actor._doAddWindow(window);
-                return;
-            }
-            for (const child of actor.get_children())
-                visit(child);
-        };
-        visit(Main.layoutManager.overviewGroup);
-    }
-
     // Without the native hook, a Clutter filter sees every input event.
     // Keep either path connected only while a PiP can receive scrolls.
-    _syncScroll(active = [...this._windows.values()].some(state => state.active)) {
+    _syncScroll(active) {
         if (!active) {
-            this._stopScroll?.();
-            this._stopScroll = null;
-            this._wheelTime = null;
+            for (const [, state] of this._pipWindows()) {
+                if (state.active)
+                    return;
+            }
+            this._disconnectScroll();
         } else if (!this._stopScroll) {
             if (GObject.signal_lookup('pip-before-client-scroll', Clutter.Stage.$gtype)) {
                 const id = global.stage.connect('pip-before-client-scroll',
@@ -787,14 +617,20 @@ export default class PipCorner extends Extension {
         }
     }
 
+    _disconnectScroll() {
+        this._stopScroll?.();
+        this._stopScroll = null;
+        this._wheelTime = null;
+    }
+
     disable() {
         this._signals.destroy();
-        this._overviewAdjustment = null;
         if (this._focusRestoreId)
             GLib.Source.remove(this._focusRestoreId);
-        this._injections.clear();
         for (const window of this._tracked.keys())
             this._forgetWindow(window, true);
+        this._overview.destroy();
+        this._overview = null;
         this._grabbedWindow = null;
         this._signals = null;
         this._settings = null;

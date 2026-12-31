@@ -7,8 +7,13 @@ dest="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid"
 hook_dir="$HOME/.local/lib/pip-corner"
 drop_in="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/org.gnome.Shell@user.service.d/pip-early-scroll.conf"
 
+# The local installer and the standalone ZIP ship the same JavaScript modules.
+modules=(aspect.js corners.js motion.js overview.js placement.js titles.js)
+if (( $# == 1 )) && [[ $1 == --pack ]]; then
+    exec gnome-extensions pack --force --podir=po --extra-source=LICENSE "${modules[@]/#/--extra-source=}" .
+fi
 if (( $# > 1 )) || [[ $# == 1 && $1 != --plain-scroll ]]; then
-    echo "Usage: $0 [--plain-scroll]" >&2
+    echo "Usage: $0 [--plain-scroll | --pack]" >&2
     exit 2
 fi
 if [[ $dest -ef . && ! -L $dest ]]; then
@@ -51,7 +56,7 @@ mkdir -p "$(dirname "$dest")"
 staged=$(mktemp -d "$dest.XXXXXX")
 chmod 755 "$staged"
 install -d "$staged/schemas"
-install -m 644 metadata.json extension.js placement.js aspect.js corners.js titles.js prefs.js "$staged/"
+install -m 644 metadata.json extension.js prefs.js "${modules[@]}" "$staged/"
 install -m 644 schemas/*.xml "$build/gschemas.compiled" "$staged/schemas/"
 for mo in "$build"/*.mo; do
     lang=$(basename "$mo" .mo)

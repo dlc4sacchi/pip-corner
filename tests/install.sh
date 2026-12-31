@@ -30,4 +30,20 @@ fi
 ./install.sh >/dev/null
 [[ ! -e $installed/first-install && -e $installed/extension.js ]]
 [[ $(ls "$extensions") == "${installed##*/}" ]]
+# Packaging must not depend on the optional compiler or include test code.
+# Use a private checkout so the test cannot overwrite a developer's release ZIP.
+mkdir "$root/source"
+cp -r *.js install.sh metadata.json LICENSE schemas po "$root/source/"
+(
+    cd "$root/source"
+    CC=false ./install.sh --pack
+    export XDG_DATA_HOME="$root/zip"
+    gnome-extensions install ./*.shell-extension.zip
+    unpacked="$XDG_DATA_HOME/gnome-shell/extensions/${installed##*/}"
+    cmp LICENSE "$unpacked/LICENSE"
+    for file in *.js; do
+        cmp "$file" "$installed/$file"
+    done
+    diff -qr --exclude=LICENSE "$installed" "$unpacked"
+)
 echo PASS
