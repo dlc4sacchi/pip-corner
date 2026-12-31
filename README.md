@@ -44,6 +44,13 @@ The lock prevents new black bars caused by resizing. It cannot remove bars
 encoded in a video or override an app’s size limits. If the video changes
 shape, turn the lock off, resize to fit, then turn it back on.
 
+On GNOME 51, a GTK app can ask for a shape itself. Its normal window then keeps
+that shape while you drag an edge, and glides to the next one when the video changes.
+Tiled, maximized and fullscreen windows are left alone. To support this, add a
+stateful window action called `aspect-ratio` that holds width divided by height as
+a double, or `0` for any shape. An app can also turn its open window into PiP by
+changing the title to `Picture-in-Picture`.
+
 ## Automatic PiP for selected apps
 
 1. Open **Automatic PiP → Add an App** and search for an installed app.

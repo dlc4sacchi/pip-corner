@@ -195,6 +195,143 @@ export default class TestManager extends Manager {
         });
     }
 
+    // An app that asks for a shape, and turns its open window into picture-in-picture
+    async checkPlayer(pointer, keyboard, now) {
+        const player = await launch('Player', 'org.example.PipVideo');
+        const tell = name => Gio.DBusActionGroup.get(Gio.DBus.session, player.get_gtk_unique_bus_name(),
+            player.get_gtk_window_object_path()).activate_action(name, null);
+        const resize = async (dx, dy) => {
+            const frame = player.get_frame_rect();
+            const x = frame.x + frame.width - 15;
+            const y = frame.y + frame.height / 2;
+            pointer.notify_absolute_motion(now(), x, y);
+            keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
+            await delay(90);
+            pointer.notify_button(now(), Meta.prefs_get_mouse_button_resize(), Clutter.ButtonState.PRESSED);
+            await delay(90);
+            const sizes = [];
+            const id = player.connect('size-changed', () => {
+                const { width, height } = player.get_frame_rect();
+                sizes.push([width, height]);
+            });
+            for (let i = 1; i <= 8; i++) {
+                pointer.notify_absolute_motion(now(), x + dx * i / 8, y + dy * i / 8);
+                await delay(40);
+            }
+            pointer.notify_button(now(), Meta.prefs_get_mouse_button_resize(), Clutter.ButtonState.RELEASED);
+            keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
+            await delay(400);
+            player.disconnect(id);
+            assert(sizes.length >= 3, 'Too few resize steps for a normal window');
+            return sizes;
+        };
+        player.move_frame(true, 300, 250);
+        await delay(300);
+        assert(!player.is_above(), 'A normal window was treated as PiP');
+        if (Meta.ExternalConstraintInfo?.prototype.set_rect) {
+            const sizes = await resize(96, 0);
+            assert(sizes.every(([w, h]) => Math.abs(h - w * 9 / 16) <= 0.6),
+                'Requested shape was lost ' + JSON.stringify(sizes));
+            tell('free');
+            await delay(200);
+            const { height } = player.get_frame_rect();
+            await resize(64, 0);
+            assert(player.get_frame_rect().height === height, 'Shape kept without a request');
+            tell('shaped');
+            await delay(200);
+        }
+        await this.checkShape(player, tell);
+        tell('normal');
+        await delay(700);
+        const home = player.get_frame_rect();
+        for (let i = 0; i < 3; i++) {
+            tell('small');
+            await delay(700);
+            assert(player.get_frame_rect().width === 240, 'Shrinking was undone');
+            tell('normal');
+            await delay(400);
+            assert(home.equal(player.get_frame_rect()), 'Growing back was undone');
+        }
+        tell('small');
+        await delay(900);
+        assert(player.get_frame_rect().width === 240, `PiP has the wrong size ${player.get_frame_rect().width}×${player.get_frame_rect().height}, before ${home.width}×${home.height}`);
+        checkCorner(player, 'top-left');
+        assert(player.is_above() && player.is_on_all_workspaces(), 'New title did not make it PiP');
+        // The lock screen turns extensions off and on again.
+        this.disable();
+        assert(!player.is_above(), 'Disabling left PiP above');
+        super.enable();
+        await delay(300);
+        assert(player.is_above(), 'PiP lost after enabling again');
+        tell('normal');
+        await delay(500);
+        assert(player.get_frame_rect().width === 320, 'Window did not grow back');
+        assert(!player.is_above() && !player.is_on_all_workspaces(), 'PiP attributes stayed');
+        player.delete(global.get_current_time());
+        await until(() => !this._tracked.has(player), 'Closed window still tracked');
+        console.log('PiP test passed requested shape, PiP by title and back');
+    }
+
+    // The next video has another shape
+    async checkShape(player, tell) {
+        const actor = player.get_compositor_private();
+        const middle = ({ x, y, width, height }) => [x + width / 2, y + height / 2];
+        const change = async (name, ratio) => {
+            const from = player.get_frame_rect();
+            const widths = [];
+            const sizes = [];
+            const paint = global.stage.connect('after-paint', () =>
+                widths.push(player.get_frame_rect().width * actor.scale_x));
+            const size = player.connect('size-changed', () => sizes.push(player.get_frame_rect().width));
+            tell(name);
+            await delay(900);
+            global.stage.disconnect(paint);
+            player.disconnect(size);
+            const to = player.get_frame_rect();
+            checkRatio(player, ratio);
+            assert(sizes.length === 1, 'The app had to draw more than one size ' + sizes);
+            assert(Math.abs(to.width * to.height / from.width / from.height - 1) < 0.02, 'Area changed');
+            assert(middle(from).every((value, i) => Math.abs(value - middle(to)[i]) <= 1), 'Middle moved');
+            const sign = Math.sign(to.width - from.width);
+            const steps = widths.slice(1).map((width, i) => (width - widths[i]) * sign);
+            assert(steps.every(step => step > -0.01), 'Went back ' + widths);
+            assert(steps.filter(step => step > 0.01).length >= 5, 'Too few steps ' + widths);
+            assert(actor.scale_x === 1 && actor.translation_x === 0, 'Animation left something behind');
+        };
+        await change('square', 1);
+        await change('shaped', 16 / 9);
+
+        // A new shape while the last one is still on its way
+        tell('square');
+        await delay(120);
+        tell('shaped');
+        await delay(900);
+        checkRatio(player, 16 / 9);
+        assert(actor.scale_x === 1, 'Interrupted animation left something behind');
+
+        // Others decide the size of tiled and maximized windows
+        player.isTiled = true;
+        const tiled = player.get_frame_rect();
+        tell('square');
+        await delay(600);
+        assert(tiled.equal(player.get_frame_rect()), 'Tiled window was resized');
+        player.isTiled = false;
+        tell('shaped');
+        await delay(600);
+        player.maximize();
+        await delay(500);
+        tell('square');
+        await delay(500);
+        assert(player.maximized_horizontally, 'Maximized window was resized');
+        player.unmaximize();
+        await delay(1200);
+        checkRatio(player, 1);
+        tell('shaped');
+        await delay(700);
+        checkRatio(player, 16 / 9);
+        console.log('PiP test passed next shape, interrupted, tiled and maximized');
+    }
+
     async runTests() {
         const modified = GLib.getenv('PIP_TEST_NO_HOOK') === '1';
         const hook = GObject.signal_lookup('pip-before-client-scroll', Clutter.Stage.$gtype);
@@ -376,6 +513,7 @@ export default class TestManager extends Manager {
             checkCorner(pip, 'top-left');
             await checkCorners(pip, true);
         }
+        await this.checkPlayer(pointer, keyboard, now);
         this._settings.set_boolean('lock-aspect-ratio', false);
         pip.move_resize_frame(true, 20, 52, 330, 250);
         await delay(350);

@@ -1,7 +1,10 @@
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import { aspectSize, autoPiPLimit, fitsAutoPiP } from './placement.js';
+
+const ASPECT_ACTION = 'aspect-ratio';
 
 export function normalSize(window) {
     return !window.is_fullscreen() &&
@@ -59,8 +62,9 @@ const AspectConstraint = Meta.ExternalConstraintInfo?.prototype.set_rect && GObj
 }, class PipAspectConstraint extends GObject.Object {
     vfunc_constrain(window, info) {
         const state = this.state;
+        // The manager fits an app that asks for a shape. Here it only guides the drag.
         if (!(info.flags & Meta.ExternalConstraintFlags.RESIZE) ||
-            !state.ratio || !normalSize(window))
+            !state.ratio || !normalSize(window) || (state.asked && !state.resizing))
             return false;
 
         const frame = info.new_rect;
@@ -110,6 +114,70 @@ export function setAspectLock(window, state, enabled) {
         state.constraint.state = state;
         window.add_external_constraint(state.constraint);
     }
+}
+
+// Apps can't keep the shape of a window while an edge is dragged. GTK shares window
+// actions over D-Bus, so one called "aspect-ratio" can ask for it, with 0 for any shape.
+export function followApp(window, state, changed) {
+    const name = window.get_gtk_unique_bus_name();
+    const path = window.get_gtk_window_object_path();
+    if (!AspectConstraint || !name || !path)
+        return false;
+
+    const update = () => {
+        state.managed = state.actions.has_action(ASPECT_ACTION);
+        const previous = state.ratio;
+        const ratio = state.actions.get_action_state(ASPECT_ACTION);
+        const wanted = ratio?.is_of_type(new GLib.VariantType('d')) ? ratio.get_double() : 0;
+        state.ratio = Number.isFinite(wanted) && wanted > 0 ? wanted : null;
+        if (state.ratio && !state.constraint) {
+            state.constraint = new AspectConstraint();
+            state.constraint.state = state;
+            window.add_external_constraint(state.constraint);
+        } else if (!state.ratio && state.constraint) {
+            window.remove_external_constraint(state.constraint);
+            state.constraint = null;
+        }
+        changed(previous);
+    };
+    state.asked = true;
+    state.actions = Gio.DBusActionGroup.get(Gio.DBus.session, name, path);
+    for (const signal of ['action-added', 'action-removed', 'action-state-changed'])
+        state.actions.connectObject(`${signal}::${ASPECT_ACTION}`, update, state.owner);
+    // The first question makes the group start listening.
+    update();
+    return true;
+}
+
+// The frame an app's window gets for its shape: as large as before, around the same middle.
+export function shapedFrame(window, ratio) {
+    const frame = window.get_frame_rect();
+    if (Math.abs(frame.width - frame.height * ratio) <= 1 + ratio)
+        return null;
+
+    const area = window.get_work_area_current_monitor();
+    const min = frameLimit(window, window.get_min_size(), { width: 1, height: 1 });
+    const max = frameLimit(window, window.get_max_size(), area);
+    const height = Math.sqrt(frame.width * frame.height / ratio);
+    const size = aspectSize({ width: height * ratio, height }, ratio, 'height', min, {
+        width: Math.min(max.width, area.width),
+        height: Math.min(max.height, area.height),
+    });
+    if (!size)
+        return null;
+
+    const place = (start, length, wanted, low, space) => Math.max(low,
+        Math.min(low + space - wanted, start + Math.round((length - wanted) / 2)));
+    return {
+        x: place(frame.x, frame.width, size.width, area.x, area.width),
+        y: place(frame.y, frame.height, size.height, area.y, area.height),
+        ...size,
+    };
+}
+
+export function unfollowApp(window, state) {
+    state.actions.disconnectObject(state.owner);
+    setAspectLock(window, state, false);
 }
 
 // Older Mutter versions lack a writable constraint. Correct after the grab or a client
