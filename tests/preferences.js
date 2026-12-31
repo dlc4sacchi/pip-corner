@@ -33,7 +33,7 @@ export default class TestPreferences extends Preferences {
             ['lock-aspect-ratio', 'Lock Aspect Ratio'],
         ]) {
             const row = find(window, widget =>
-                widget instanceof Adw.SwitchRow && widget.title === this.gettext(title));
+                widget instanceof Adw.SwitchRow && widget.title === title);
             if (!row?.active)
                 throw new Error('Missing enabled option ' + option);
             row.active = false;
@@ -42,7 +42,7 @@ export default class TestPreferences extends Preferences {
             row.active = true;
         }
         const row = title => find(window, widget =>
-            widget instanceof Adw.PreferencesRow && widget.title === this.gettext(title));
+            widget instanceof Adw.PreferencesRow && widget.title === title);
         const width = row('Starting Width (px)');
         const radius = row('Corner Radius (px)');
         const remember = row('Remember Last Size');

@@ -10,7 +10,7 @@ drop_in="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/org.gnome.Shell@user.ser
 # The local installer and the standalone ZIP ship the same JavaScript modules.
 modules=(aspect.js corners.js motion.js overview.js placement.js titles.js)
 if (( $# == 1 )) && [[ $1 == --pack ]]; then
-    exec gnome-extensions pack --force --podir=po --extra-source=LICENSE "${modules[@]/#/--extra-source=}" .
+    exec gnome-extensions pack --force --extra-source=LICENSE "${modules[@]/#/--extra-source=}" .
 fi
 if (( $# > 1 )) || [[ $# == 1 && $1 != --plain-scroll ]]; then
     echo "Usage: $0 [--plain-scroll | --pack]" >&2
@@ -33,10 +33,6 @@ cleanup() {
 }
 trap cleanup EXIT
 glib-compile-schemas --strict --targetdir="$build" schemas
-for po_file in po/*.po; do
-    lang=$(basename "$po_file" .po)
-    msgfmt --check-format "$po_file" -o "$build/$lang.mo"
-done
 
 if [[ ${1:-} == --plain-scroll ]]; then
     "${CC:-cc}" -O2 -shared -fPIC early-scroll.c -ldl -o "$build/early-scroll.so"
@@ -58,10 +54,6 @@ chmod 755 "$staged"
 install -d "$staged/schemas"
 install -m 644 metadata.json extension.js prefs.js "${modules[@]}" "$staged/"
 install -m 644 schemas/*.xml "$build/gschemas.compiled" "$staged/schemas/"
-for mo in "$build"/*.mo; do
-    lang=$(basename "$mo" .mo)
-    install -Dm 644 "$mo" "$staged/locale/$lang/LC_MESSAGES/$uuid.mo"
-done
 if [[ -e $dest || -L $dest ]]; then
     mv -T -- "$dest" "$staged.old"
 fi

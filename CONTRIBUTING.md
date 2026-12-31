@@ -2,7 +2,7 @@
 
 # Build and test
 
-Run commands from the project root. The installer needs Bash, GNOME Shell, `glib-compile-schemas` and `msgfmt`. The [native helper](docs/plain-scroll.md) is optional.
+Run commands from the project root. The installer needs Bash, GNOME Shell and `glib-compile-schemas`. The [native helper](docs/plain-scroll.md) is optional.
 
 ```sh
 ./install.sh --pack   # build the release ZIP without installing it

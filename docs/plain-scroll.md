@@ -10,10 +10,10 @@ The helper runs **inside GNOME Shell**. It uses `LD_PRELOAD` and depends on Mutt
 
 ## Install
 
-You need a systemd user session, Git, Bash, a C compiler, `glib-compile-schemas` and `msgfmt`. Check `systemctl --user cat org.gnome.Shell@user.service` first. If you already use another `LD_PRELOAD` override for Shell, keep using Super until you’ve checked for conflicts.
+You need a systemd user session, Git, Bash, a C compiler and `glib-compile-schemas`. Check `systemctl --user cat org.gnome.Shell@user.service` first. If you already use another `LD_PRELOAD` override for Shell, keep using Super until you’ve checked for conflicts.
 
 ```sh
-git clone --branch v1.0.1 https://github.com/dlc4sacchi/pip-corner.git
+git clone --branch v1.0.2 https://github.com/dlc4sacchi/pip-corner.git
 cd pip-corner
 ./install.sh --plain-scroll
 ```

@@ -5,10 +5,10 @@ import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 import { CORNERS } from './placement.js';
 
-function appRow(app, id, _) {
+function appRow(app, id) {
     const row = new Adw.ActionRow({
         title: app?.get_display_name() ?? id.replace(/\.desktop$/, ''),
-        subtitle: app ? id.replace(/\.desktop$/, '') : _('Not installed'),
+        subtitle: app ? id.replace(/\.desktop$/, '') : 'Not installed',
         use_markup: false,
     });
     row.add_prefix(new Gtk.Image({
@@ -18,21 +18,21 @@ function appRow(app, id, _) {
     return row;
 }
 
-function chooseApp(window, settings, _) {
+function chooseApp(window, settings) {
     const dialog = new Adw.PreferencesDialog({
-        title: _('Add an App'), search_enabled: true, content_width: 480, content_height: 540,
+        title: 'Add an App', search_enabled: true, content_width: 480, content_height: 540,
     });
-    const page = new Adw.PreferencesPage({ title: _('Installed Apps') });
+    const page = new Adw.PreferencesPage({ title: 'Installed Apps' });
     const group = new Adw.PreferencesGroup();
     const selected = new Set(settings.get_strv('auto-pip-apps'));
     const apps = Gio.AppInfo.get_all()
         .filter(app => app.should_show() && app.get_id() && !selected.has(app.get_id()))
         .sort((a, b) => a.get_display_name().localeCompare(b.get_display_name()));
     if (!apps.length)
-        group.description = _('All installed apps have been added.');
+        group.description = 'All installed apps have been added.';
     for (const app of apps) {
         const id = app.get_id();
-        const row = appRow(app, id, _);
+        const row = appRow(app, id);
         row.activatable = true;
         row.add_suffix(new Gtk.Image({ icon_name: 'list-add-symbolic' }));
         row.connect('activated', () => {
@@ -48,15 +48,15 @@ function chooseApp(window, settings, _) {
     dialog.present(window);
 }
 
-function addBrowserPage(window, settings, _) {
+function addBrowserPage(window, settings) {
     const page = new Adw.PreferencesPage({
-        title: _('Browser PiP'), icon_name: 'web-browser-symbolic',
+        title: 'Browser PiP', icon_name: 'web-browser-symbolic',
     });
     const size = new Adw.PreferencesGroup({
-        title: _('Opening Size'),
-        description: _('Use the browser’s size or set a width. Height follows the video. Bioscope and apps in Automatic PiP keep their own sizes.'),
+        title: 'Opening Size',
+        description: 'Use the browser’s size or set a width. Height follows the video. Bioscope and apps in Automatic PiP keep their own sizes.',
     });
-    const style = new Adw.PreferencesGroup({ title: _('Appearance') });
+    const style = new Adw.PreferencesGroup({ title: 'Appearance' });
     const addControl = (group, toggle, label, key, title, min, max, step) => {
         const row = new Adw.SwitchRow({ title: label });
         settings.bind(toggle, row, 'active', Gio.SettingsBindFlags.DEFAULT);
@@ -67,41 +67,41 @@ function addBrowserPage(window, settings, _) {
         settings.bind(toggle, spin, 'sensitive', Gio.SettingsBindFlags.GET);
         group.add(spin);
     };
-    addControl(size, 'custom-width', _('Use Custom Width'), 'default-width',
-        _('Starting Width (px)'), 160, 7680, 10);
+    addControl(size, 'custom-width', 'Use Custom Width', 'default-width',
+        'Starting Width (px)', 160, 7680, 10);
     const remember = new Adw.SwitchRow({
-        title: _('Remember Last Size'),
-        subtitle: _('After you resize a window, use its width for the next video. Changing the starting width resets it.'),
+        title: 'Remember Last Size',
+        subtitle: 'After you resize a window, use its width for the next video. Changing the starting width resets it.',
     });
     settings.bind('remember-size', remember, 'active', Gio.SettingsBindFlags.DEFAULT);
     size.add(remember);
-    addControl(style, 'rounded-corners', _('Round Browser PiP Corners'), 'corner-radius',
-        _('Corner Radius (px)'), 1, 100, 1);
+    addControl(style, 'rounded-corners', 'Round Browser PiP Corners', 'corner-radius',
+        'Corner Radius (px)', 1, 100, 1);
     page.add(size);
     page.add(style);
     window.add(page);
 }
 
-function addAutoPiPPage(window, settings, _) {
+function addAutoPiPPage(window, settings) {
     const page = new Adw.PreferencesPage({
-        title: _('Automatic PiP'), icon_name: 'view-app-grid-symbolic',
+        title: 'Automatic PiP', icon_name: 'view-app-grid-symbolic',
     });
     const size = new Adw.PreferencesGroup({
-        title: _('When to Enter PiP'),
-        description: _('Both dimensions must fit within this percentage of the usable screen. Enlarge either dimension by five percentage points past the limit to leave PiP.'),
+        title: 'When to Enter PiP',
+        description: 'Both dimensions must fit within this percentage of the usable screen. Enlarge either dimension by five percentage points past the limit to leave PiP.',
     });
     const limit = Adw.SpinRow.new_with_range(15, 75, 1);
-    limit.title = _('Maximum Width and Height (%)');
+    limit.title = 'Maximum Width and Height (%)';
     settings.bind('auto-pip-size', limit, 'value', Gio.SettingsBindFlags.DEFAULT);
     size.add(limit);
     page.add(size);
 
     const apps = new Adw.PreferencesGroup({
-        title: _('Apps'),
-        description: _('Small windows from these apps enter PiP automatically. Browser PiP works independently.'),
+        title: 'Apps',
+        description: 'Small windows from these apps enter PiP automatically. Browser PiP works independently.',
     });
-    const add = new Adw.ButtonRow({ title: _('Add an App'), start_icon_name: 'list-add-symbolic' });
-    add.connect('activated', () => chooseApp(window, settings, _));
+    const add = new Adw.ButtonRow({ title: 'Add an App', start_icon_name: 'list-add-symbolic' });
+    add.connect('activated', () => chooseApp(window, settings));
     apps.add(add);
     const rows = new Map();
     const sync = () => {
@@ -115,9 +115,9 @@ function addAutoPiPPage(window, settings, _) {
         for (const id of selected) {
             if (rows.has(id))
                 continue;
-            const row = appRow(GioUnix.DesktopAppInfo.new(id), id, _);
+            const row = appRow(GioUnix.DesktopAppInfo.new(id), id);
             const remove = new Gtk.Button({
-                icon_name: 'user-trash-symbolic', tooltip_text: _('Remove App'),
+                icon_name: 'user-trash-symbolic', tooltip_text: 'Remove App',
                 valign: Gtk.Align.CENTER, css_classes: ['flat'],
             });
             remove.connect('clicked', () => {
@@ -141,14 +141,13 @@ function addAutoPiPPage(window, settings, _) {
 
 export default class PipCornerPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
-        const _ = this.gettext.bind(this);
         const settings = this.getSettings();
 
         const page = new Adw.PreferencesPage({
-            title: _('General'), icon_name: 'preferences-system-symbolic',
+            title: 'General', icon_name: 'preferences-system-symbolic',
         });
         // — Behavior group —
-        const behaviorGroup = new Adw.PreferencesGroup({ title: _('Behavior') });
+        const behaviorGroup = new Adw.PreferencesGroup({ title: 'Behavior' });
         page.add(behaviorGroup);
 
         const addSwitch = (key, title, subtitle) => {
@@ -156,32 +155,32 @@ export default class PipCornerPreferences extends ExtensionPreferences {
             settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
             behaviorGroup.add(row);
         };
-        addSwitch('lock-aspect-ratio', _('Lock Aspect Ratio'),
-            _('Keep video proportions when resizing any PiP window'));
-        addSwitch('always-on-top', _('Always on Top'),
-            _('Keep PiP window above all other windows'));
-        addSwitch('always-on-all-workspaces', _('Always Visible on All Workspaces'),
-            _('Show PiP window on every workspace'));
-        addSwitch('never-in-focus', _('Never in Focus'),
-            _('Return keyboard focus to another window after PiP takes it'));
-        addSwitch('do-not-show-on-overview', _('Do Not Show in Overview'),
-            _('Keep PiP out of workspace previews and thumbnails'));
+        addSwitch('lock-aspect-ratio', 'Lock Aspect Ratio',
+            'Keep video proportions when resizing any PiP window');
+        addSwitch('always-on-top', 'Always on Top',
+            'Keep PiP window above all other windows');
+        addSwitch('always-on-all-workspaces', 'Always Visible on All Workspaces',
+            'Show PiP window on every workspace');
+        addSwitch('never-in-focus', 'Never in Focus',
+            'Return keyboard focus to another window after PiP takes it');
+        addSwitch('do-not-show-on-overview', 'Do Not Show in Overview',
+            'Keep PiP out of workspace previews and thumbnails');
 
         // — Window Position group —
         const positionGroup = new Adw.PreferencesGroup({
-            title: _('Window Position'),
-            description: _('Scroll down over PiP to move clockwise and up to move counterclockwise. Drag to save a new starting corner.'),
+            title: 'Window Position',
+            description: 'Scroll down over PiP to move clockwise and up to move counterclockwise. Drag to save a new starting corner.',
         });
         page.add(positionGroup);
 
         const cornerRow = new Adw.ComboRow({
-            title: _('Corner'),
+            title: 'Corner',
             model: new Gtk.StringList({
                 strings: [
-                    _('Top Left'),
-                    _('Top Right'),
-                    _('Bottom Right'),
-                    _('Bottom Left'),
+                    'Top Left',
+                    'Top Right',
+                    'Bottom Right',
+                    'Bottom Left',
                 ],
             }),
         });
@@ -202,13 +201,13 @@ export default class PipCornerPreferences extends ExtensionPreferences {
         positionGroup.add(cornerRow);
 
         const offsetRow = Adw.SpinRow.new_with_range(0, 50, 1);
-        offsetRow.title = _('Offset');
-        offsetRow.subtitle = _('Distance from the screen corner in pixels');
+        offsetRow.title = 'Offset';
+        offsetRow.subtitle = 'Distance from the screen corner in pixels';
         settings.bind('offset', offsetRow, 'value', Gio.SettingsBindFlags.DEFAULT);
         positionGroup.add(offsetRow);
 
         window.add(page);
-        addBrowserPage(window, settings, _);
-        addAutoPiPPage(window, settings, _);
+        addBrowserPage(window, settings);
+        addAutoPiPPage(window, settings);
     }
 }

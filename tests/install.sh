@@ -10,7 +10,9 @@ extensions="$XDG_DATA_HOME/gnome-shell/extensions"
 installed="$extensions/pip-corner@dlc4sacchi.github.io"
 
 ./install.sh >/dev/null
-touch "$installed/first-install"
+# Upgrading from a translated build should remove stale catalogs.
+mkdir -p "$installed/locale"
+touch "$installed/first-install" "$installed/locale/old.mo"
 
 # Let mv move the old folder away, then fail to put the new one in place.
 mkdir "$root/bin"
@@ -28,12 +30,12 @@ fi
 [[ -e $installed/first-install && -e $installed/extension.js ]]
 
 ./install.sh >/dev/null
-[[ ! -e $installed/first-install && -e $installed/extension.js ]]
+[[ ! -e $installed/first-install && ! -e $installed/locale && -e $installed/extension.js ]]
 [[ $(ls "$extensions") == "${installed##*/}" ]]
 # Packaging must not depend on the optional compiler or include test code.
 # Use a private checkout so the test cannot overwrite a developer's release ZIP.
 mkdir "$root/source"
-cp -r *.js install.sh metadata.json LICENSE schemas po "$root/source/"
+cp -r *.js install.sh metadata.json LICENSE schemas "$root/source/"
 (
     cd "$root/source"
     CC=false ./install.sh --pack

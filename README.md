@@ -1,7 +1,7 @@
 <p align="center"><img src="icon.svg" width="72" alt=""></p>
 <h1 align="center">PiP Corner</h1>
 <p align="center">Keep your video in view and your keyboard focus where you left it.</p>
-<p align="center"><a href="https://github.com/dlc4sacchi/pip-corner/releases/latest/download/pip-corner%40dlc4sacchi.github.io.shell-extension.zip"><b>Download for GNOME 49–51</b></a> · <a href="https://raw.githubusercontent.com/dlc4sacchi/pip-corner/main/docs/walkthrough.mp4">Download demo (MP4, 19s)</a> · <a href="README.ru.md">Русский</a></p>
+<p align="center"><a href="https://github.com/dlc4sacchi/pip-corner/releases/latest/download/pip-corner%40dlc4sacchi.github.io.shell-extension.zip"><b>Download for GNOME 49–51</b></a> · <a href="https://raw.githubusercontent.com/dlc4sacchi/pip-corner/main/docs/walkthrough.mp4">Download demo (MP4, 19s)</a></p>
 
 ![The sailboat window moves between free corners with Super + scroll, skipping the lighthouse.](docs/corners.gif)
 
