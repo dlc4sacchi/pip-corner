@@ -125,9 +125,8 @@ playback during PiP transitions and fullscreen restoration. Set `PIP_TEST_VIDEO`
 to an absolute video path to use a different local clip.
 
 ```sh
-gjs -m tests/placement.js
-./tests/headless.sh
-PIP_TEST_NO_HOOK=1 ./tests/headless.sh
+./tests/all.sh        # everything, side by side
+./tests/headless.sh   # one full run with its log
 ```
 
 Run `PIP_TEST_CHROME=1 ./tests/headless.sh` for the Chrome resize regression

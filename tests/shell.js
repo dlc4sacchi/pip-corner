@@ -342,6 +342,14 @@ export default class TestManager extends Manager {
         await until(() => !Main.overview.visible && !Main.modalCount, 'Shell still modal');
         if (GLib.getenv('PIP_TEST_CHROME') === '1')
             return checkChrome(this);
+        const part = GLib.getenv('PIP_TEST_PART');
+        if (part === 'player') {
+            const seat = global.stage.get_context().get_backend().get_default_seat();
+            await launch('Normal', 'org.example.PipTest');
+            this._settings.set_string('corner', 'top-left');
+            return this.checkPlayer(seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE),
+                seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE), GLib.get_monotonic_time);
+        }
         const other = await launch('Normal', 'org.example.PipTest');
         const opening = [];
         const paintId = global.stage.connect('after-paint', () => {
@@ -359,6 +367,12 @@ export default class TestManager extends Manager {
         assert(pip.is_above() && pip.is_on_all_workspaces(), 'Missing PiP attributes');
         assert(global.display.focus_window === other, 'Focus was not returned');
         console.log('PiP test passed opening, attributes and focus');
+
+        const article = await launch('Picture-in-Picture API - Browser', 'org.example.PipArticle');
+        assert(!article.is_above() && !article.is_on_all_workspaces(), 'A page about PiP was treated as PiP');
+        article.delete(global.get_current_time());
+        await until(() => global.display.focus_window === other, 'Focus did not return from the page');
+        console.log('PiP test passed page about picture-in-picture');
 
         await checkCorners(pip, true);
         this._settings.set_boolean('rounded-corners', false);
@@ -513,7 +527,8 @@ export default class TestManager extends Manager {
             checkCorner(pip, 'top-left');
             await checkCorners(pip, true);
         }
-        await this.checkPlayer(pointer, keyboard, now);
+        if (part !== 'pip')
+            await this.checkPlayer(pointer, keyboard, now);
         this._settings.set_boolean('lock-aspect-ratio', false);
         pip.move_resize_frame(true, 20, 52, 330, 250);
         await delay(350);

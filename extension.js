@@ -16,16 +16,14 @@ const POINTER_BUTTONS = Clutter.ModifierType.BUTTON1_MASK |
     Clutter.ModifierType.BUTTON2_MASK | Clutter.ModifierType.BUTTON3_MASK |
     Clutter.ModifierType.BUTTON4_MASK | Clutter.ModifierType.BUTTON5_MASK;
 
-function isBrowserPiP(window) {
-    const title = window.get_title() ?? '';
-    return /^pinp$/i.test(title) ||
-        [title, window.get_wm_class(), window.get_wm_class_instance()]
-            .some(value => /picture.?in.?picture/i.test(value ?? ''));
+// Any page can be about picture-in-picture, so the title has to match completely.
+function hasPiPTitle(window) {
+    return /^(picture.?in.?picture|pinp)$/i.test(window.get_title() ?? '');
 }
 
-// Any page can be about picture-in-picture, so a new title has to match completely.
-function becamePiP(window) {
-    return /^picture.?in.?picture$/i.test(window.get_title() ?? '');
+function isBrowserPiP(window) {
+    return hasPiPTitle(window) || [window.get_wm_class(), window.get_wm_class_instance()]
+        .some(value => /picture.?in.?picture/i.test(value ?? ''));
 }
 
 function isMove(op) {
@@ -227,7 +225,7 @@ export default class AutoPiPManager extends Extension {
             return;
 
         // A window can already be small when the screen is unlocked.
-        const tracked = { owner: new GObject.Object(), small: becamePiP(window), home: null };
+        const tracked = { owner: new GObject.Object(), small: hasPiPTitle(window), home: null };
         this._tracked.set(window, tracked);
         tracked.follows = followApp(window, tracked, previous => {
             const state = this._windows.get(window);
@@ -282,7 +280,7 @@ export default class AutoPiPManager extends Extension {
     }
 
     _titleChanged(window, tracked) {
-        const small = becamePiP(window);
+        const small = hasPiPTitle(window);
         if (small === tracked.small)
             return;
 
