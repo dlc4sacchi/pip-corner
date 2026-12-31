@@ -45,6 +45,22 @@ equal(aspectSize({ width: 2450, height: 500 }, landscape, 'width', min, area),
     { width: 1600, height: 900 });
 equal(aspectSize(frame, 1, 'width', { width: 300, height: 180 }, { width: 400, height: 200 }),
     null);
+// Rounding the perpendicular side on an edge drag must never cross a client limit.
+equal(aspectSize({ width: 305, height: 162 }, landscape, 'width', min, { width: 305, height: 600 }, true),
+    { width: 305, height: 172 });
+equal(aspectSize({ width: 162, height: 305 }, 9 / 16, 'height', min, { width: 600, height: 305 }, true),
+    { width: 172, height: 305 });
+for (const ratio of [landscape, 9 / 16, 1, 4 / 3, 21 / 9]) {
+    for (const axis of ['height', 'width', 'corner']) {
+        for (let limit = 160; limit <= 480; limit++) {
+            const bounds = { width: limit, height: limit };
+            const large = aspectSize(area, ratio, axis, min, bounds, true);
+            const small = aspectSize(min, ratio, axis, bounds, area, true);
+            equal(large.width <= limit && large.height <= limit, true);
+            equal(small.width >= limit && small.height >= limit, true);
+        }
+    }
+}
 for (const ratio of [landscape, 9 / 16, 1, 4 / 3]) {
     for (const axis of ['height', 'width', 'corner']) {
         let previous = 0;

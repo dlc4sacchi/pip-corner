@@ -65,10 +65,13 @@ export function aspectSize(frame, ratio, axis, min, max, centered = false) {
     // Round one dimension first. Rounding both independently can give
     // different answers when Mutter validates the same proposal again.
     const roundWidthFirst = centered && axis !== 'corner' ? axis === 'height' : ratio >= 1;
+    // The second rounding can cross a limit even when the exact pair fits.
     if (roundWidthFirst) {
         const width = Math.round(height * ratio);
-        return { width, height: Math.round(width / ratio) };
+        height = Math.max(min.height, Math.min(max.height, Math.round(width / ratio)));
+        return { width, height };
     }
     height = Math.round(height);
-    return { width: Math.round(height * ratio), height };
+    const width = Math.max(min.width, Math.min(max.width, Math.round(height * ratio)));
+    return { width, height };
 }
