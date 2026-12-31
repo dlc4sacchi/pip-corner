@@ -41,6 +41,23 @@ export default class TestPreferences extends Preferences {
                 throw new Error('Switch did not save ' + option);
             row.active = true;
         }
+        const row = title => find(window, widget =>
+            widget instanceof Adw.PreferencesRow && widget.title === this.gettext(title));
+        const width = row('Starting Width (px)');
+        const radius = row('Corner Radius (px)');
+        const remember = row('Remember Last Size');
+        if (width.sensitive || remember.active || radius.value !== 12 || width.value !== 480)
+            throw new Error('Wrong browser defaults');
+        window.set_visible_page(width.get_ancestor(Adw.PreferencesPage));
+        await delay(300);
+        row('Use Custom Width').active = true;
+        row('Round Browser PiP Corners').active = false;
+        remember.active = true;
+        width.value = 520;
+        radius.value = 30;
+        if (!width.sensitive || radius.sensitive || settings.get_int('default-width') !== 520 ||
+            settings.get_int('corner-radius') !== 30 || !settings.get_boolean('remember-size'))
+            throw new Error('Browser controls did not update');
         const key = 'auto-pip-apps';
         const id = 'org.example.PipTest.desktop';
         const add = find(window, widget => widget instanceof Adw.ButtonRow);

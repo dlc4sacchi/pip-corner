@@ -13,6 +13,28 @@
       <summary>Maximum window size for automatic PiP</summary>
       <description>Percentage of the usable monitor width and height. Leave PiP five percentage points above this limit.</description>
     </key>
+    <key name="custom-width" type="b">
+      <default>false</default>
+      <summary>Use a custom starting width for browser PiP</summary>
+    </key>
+    <key name="default-width" type="i">
+      <default>480</default>
+      <range min="160" max="7680"/>
+      <summary>Starting width of browser PiP in pixels</summary>
+    </key>
+    <key name="remember-size" type="b">
+      <default>false</default>
+      <summary>Remember the last manual browser PiP resize</summary>
+    </key>
+    <key name="last-width" type="i">
+      <default>0</default>
+      <summary>Last manually chosen width, or zero to use the starting size</summary>
+    </key>
+    <key name="corner-radius" type="i">
+      <default>12</default>
+      <range min="1" max="100"/>
+      <summary>Radius of browser PiP corners in pixels</summary>
+    </key>
     <key name="rounded-corners" type="b">
       <default>true</default>
       <summary>Round browser PiP corners</summary>

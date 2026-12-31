@@ -68,8 +68,8 @@ msgstr "Общие"
 msgid "Automatic PiP"
 msgstr "Автоматический PiP"
 
-msgid "Window Size"
-msgstr "Размер окна"
+msgid "When to Enter PiP"
+msgstr "Когда включать PiP"
 
 msgid "Both dimensions must fit within this percentage of the usable screen. Enlarge either dimension by five percentage points past the limit to leave PiP."
 msgstr "Ширина и высота окна не должны превышать указанный процент рабочей области экрана. Чтобы выйти из режима PiP, увеличьте ширину или высоту более чем на пять процентных пунктов сверх порога."
@@ -101,8 +101,32 @@ msgstr "Удалить приложение"
 msgid "Round Browser PiP Corners"
 msgstr "Скруглять углы PiP-окон браузера"
 
-msgid "Keep the original corners of apps selected for Automatic PiP"
-msgstr "Сохранять исходные углы окон приложений, выбранных для автоматического PiP"
+msgid "Browser PiP"
+msgstr "PiP в браузере"
+
+msgid "Opening Size"
+msgstr "Размер при открытии"
+
+msgid "Use the browser’s size or set a width. Height follows the video. Bioscope and apps in Automatic PiP keep their own sizes."
+msgstr "Используйте размер окна браузера или задайте ширину. Высота зависит от пропорций видео. В Bioscope и приложениях с автоматическим PiP размер окна не изменится."
+
+msgid "Appearance"
+msgstr "Внешний вид"
+
+msgid "Use Custom Width"
+msgstr "Задать ширину"
+
+msgid "Starting Width (px)"
+msgstr "Начальная ширина (пикс.)"
+
+msgid "Remember Last Size"
+msgstr "Запоминать последний размер"
+
+msgid "After you resize a window, use its width for the next video. Changing the starting width resets it."
+msgstr "Запоминать ширину после изменения размера мышью. Изменение начальной ширины сбрасывает сохранённый размер."
+
+msgid "Corner Radius (px)"
+msgstr "Радиус скругления (пикс.)"
 
 msgid "Lock Aspect Ratio"
 msgstr "Сохранять пропорции"

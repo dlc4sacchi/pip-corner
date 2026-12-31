@@ -122,7 +122,8 @@ async function checkChrome(manager) {
         <script>
             const video = document.querySelector('video');
             video.onplaying = () => document.title = 'Playing';
-            window.onclick = () => video.requestPictureInPicture();
+            window.onclick = () => document.pictureInPictureElement
+                ? document.exitPictureInPicture() : video.requestPictureInPicture();
         </script>`);
     const chrome = Gio.Subprocess.new(['google-chrome', '--user-data-dir=' + home + '/chrome',
         '--disable-background-networking', '--no-first-run', '--no-default-browser-check',
@@ -137,14 +138,22 @@ async function checkChrome(manager) {
         assert(browser.maximized_horizontally && browser.maximized_vertically, 'Chrome not maximized');
         assert(!manager._windows.has(browser), 'Main browser tracked as PiP');
         await delay(600);
-        pointer.notify_absolute_motion(now(), 620, 400);
-        await delay(100);
-        button(Clutter.ButtonState.PRESSED);
-        await delay(60);
-        button(Clutter.ButtonState.RELEASED);
+        const toggle = async () => {
+            pointer.notify_absolute_motion(now(), 620, 400);
+            await delay(100);
+            button(Clutter.ButtonState.PRESSED);
+            await delay(60);
+            button(Clutter.ButtonState.RELEASED);
+        };
+        manager._settings.set_boolean('custom-width', true);
+        manager._settings.set_int('default-width', 520);
+        manager._settings.set_boolean('remember-size', true);
+        await toggle();
         await until(() => manager._windows.size === 1, 'No Chrome PiP');
         const [pip] = manager._windows.keys();
         await delay(600);
+        const opened = pip.get_frame_rect();
+        assert(opened.width === 520, `Chrome opened at ${opened.width}×${opened.height} instead of 520px wide`);
         for (const fullscreen of [false, true]) {
             if (fullscreen) {
                 browser.make_fullscreen();
@@ -174,6 +183,8 @@ async function checkChrome(manager) {
                 const end = pip.get_frame_rect();
                 assert(Math.abs(end.width - start.width) + Math.abs(end.height - start.height) > 10,
                     'Chrome PiP did not resize');
+                assert(manager._settings.get_int('last-width') === end.width,
+                    `Remembered ${manager._settings.get_int('last-width')} instead of Chrome width ${end.width}`);
                 assert(changes.length === 0 && original.equal(browser.get_frame_rect()) &&
                     browser.is_fullscreen() === fullscreen, 'Resizing PiP disturbed the main Chrome window');
                 assert(global.display.focus_window === browser, 'Chrome focus not restored after release');
@@ -181,6 +192,16 @@ async function checkChrome(manager) {
             browser.disconnect(signal);
             console.log('PiP test passed Chrome edge and corner grabs, fullscreen', fullscreen);
         }
+        const saved = pip.get_frame_rect().width;
+        await toggle();
+        await until(() => !manager._windows.size, 'Chrome PiP did not close');
+        await delay(400);
+        await toggle();
+        await until(() => manager._windows.size === 1, 'Chrome PiP did not reopen');
+        await delay(650);
+        const [reopened] = manager._windows.keys();
+        assert(reopened.get_frame_rect().width === saved, 'Chrome did not reopen at the saved width');
+        console.log('PiP test passed Chrome starting and remembered widths', opened.width, saved);
     } finally {
         chrome.send_signal(15);
         await new Promise(resolve => chrome.wait_async(null, resolve));
@@ -488,6 +509,69 @@ export default class TestManager extends Manager {
         console.log('PiP test passed next shape, interrupted, tiled and maximized');
     }
 
+    async checkBrowserSettings() {
+        const s = this._settings;
+        const open = async width => {
+            const pip = await launch('Picture-in-Picture', 'org.example.PipPlayer');
+            await delay(250);
+            const frame = pip.get_frame_rect();
+            assert(frame.width === width, `Expected browser width ${width}, got ${frame.width}`);
+            checkRatio(pip, 16 / 9);
+            checkCorner(pip, 'bottom-right');
+            return pip;
+        };
+        const close = async pip => {
+            pip.delete(global.get_current_time());
+            await until(() => !this._windows.has(pip), 'Browser PiP did not close');
+            await delay(250);
+        };
+        assert(!s.get_boolean('custom-width') && !s.get_boolean('remember-size'), 'Unexpected size defaults');
+        s.set_boolean('custom-width', true);
+        s.set_boolean('remember-size', true);
+        const first = await open(480);
+        assert(!s.get_int('last-width'), 'Opening saved a size');
+        const shot = new Shell.Screenshot();
+        const { x, y } = first.get_frame_rect();
+        const pixel = async n => (await shot.pick_color(x + n, y + n))[0].to_string();
+        const center = await pixel(80);
+        assert(s.get_int('corner-radius') === 12 && await pixel(7) === center, 'Default radius');
+        s.set_int('corner-radius', 40);
+        await delay(150);
+        assert(await pixel(7) !== center, 'Larger radius not painted');
+        s.set_boolean('rounded-corners', false);
+        s.set_int('corner-radius', 60);
+        await delay(150);
+        assert(await pixel(0) === center, 'Changing radius enabled rounding');
+        s.reset('rounded-corners');
+        s.reset('corner-radius');
+        await this.resizeDrag(first, 'top-left', -120, -68);
+        const width = first.get_frame_rect().width;
+        assert(width > 500 && s.get_int('last-width') === width, 'Manual resize not remembered');
+        await close(first);
+        await close(await open(width));
+        s.set_int('default-width', 400);
+        assert(!s.get_int('last-width'), 'Edited width did not clear remembered size');
+        const custom = await open(400);
+        s.set_boolean('remember-size', false);
+        await this.resizeDrag(custom, 'top-left', -100, -56);
+        await close(custom);
+        await close(await open(400));
+        s.set_int('default-width', 7680);
+        const large = await launch('Picture-in-Picture', 'org.example.PipPlayer');
+        await delay(400);
+        const area = large.get_work_area_current_monitor();
+        const frame = large.get_frame_rect();
+        assert(frame.width === area.width && frame.height <= area.height, 'Custom size not bounded');
+        checkRatio(large, 16 / 9);
+        await close(large);
+        s.reset('custom-width');
+        s.reset('default-width');
+        s.set_boolean('remember-size', true);
+        await close(await open(320));
+        s.reset('remember-size');
+        console.log('PiP test passed browser starting width, remembered resize, bounds and radius');
+    }
+
     async checkDisplays() {
         const workspace = global.workspace_manager.get_active_workspace();
         const area = i => workspace.get_work_area_for_monitor(i);
@@ -550,11 +634,15 @@ export default class TestManager extends Manager {
         if (GLib.getenv('PIP_TEST_CHROME') === '1')
             return checkChrome(this);
         const part = GLib.getenv('PIP_TEST_PART');
+        if (part === 'browser')
+            return this.checkBrowserSettings();
         if (part === 'displays')
             return this.checkDisplays();
         if (part === 'tiling')
             return this.checkTiling();
         if (part === 'player') {
+            this._settings.set_boolean('custom-width', true);
+            this._settings.set_boolean('remember-size', true);
             await launch('Normal', 'org.example.PipTest');
             this._settings.set_string('corner', 'top-left');
             return this.checkPlayer();
@@ -852,10 +940,14 @@ export default class TestManager extends Manager {
         const showtimeApp = 'org.gnome.Showtime.desktop';
         const appsKey = 'auto-pip-apps';
         assert(!other.is_above() && !other.is_on_all_workspaces(), 'Unselected app pinned');
+        this._settings.set_boolean('custom-width', true);
+        const originalWidth = other.get_frame_rect().width;
         this._settings.set_strv(appsKey, [showtimeApp, selectedApp]);
         await delay(500);
         checkCorner(other, 'bottom-right', 45);
         assert(other.is_above() && other.is_on_all_workspaces(), 'Selected app not pinned');
+        assert(other.get_frame_rect().width === originalWidth, 'Browser width changed an automatic PiP');
+        this._settings.reset('custom-width');
         other.move_resize_frame(true, 100, 100, 480, 290);
         await delay(500);
         assert(other.is_above(), 'Hysteresis failed');

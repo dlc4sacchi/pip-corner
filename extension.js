@@ -10,7 +10,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Workspace } from 'resource:///org/gnome/shell/ui/workspace.js';
 import { WorkspaceThumbnail } from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
 import {
-    correctAspect, followApp, isTiled, normalSize, setAspectLock, shapedFrame, unfollowApp,
+    correctAspect, fitWindow, followApp, isTiled, normalSize, setAspectLock, shapedFrame, unfollowApp,
 } from './aspect.js';
 import { syncCorners } from './corners.js';
 import { CORNERS, cornerPosition, fitsAutoPiP, nearestCorner, rotateCorner } from './placement.js';
@@ -20,8 +20,8 @@ const POINTER_BUTTONS = Clutter.ModifierType.BUTTON1_MASK |
     Clutter.ModifierType.BUTTON2_MASK | Clutter.ModifierType.BUTTON3_MASK |
     Clutter.ModifierType.BUTTON4_MASK | Clutter.ModifierType.BUTTON5_MASK;
 
-function isBrowserPiP(window) {
-    return isPiPTitle(window.get_title()) || [window.get_wm_class(), window.get_wm_class_instance()]
+function hasPiPClass(window) {
+    return [window.get_wm_class(), window.get_wm_class_instance()]
         .some(value => /picture.?in.?picture/i.test(value ?? ''));
 }
 
@@ -224,6 +224,7 @@ export default class PipCorner extends Extension {
             if (state && state.managed !== tracked.managed) {
                 setAspectLock(window, state, false);
                 this._syncAspectLock(window, state);
+                this._syncCorners(window, state, state.active);
             }
             // An app that just started asking may still be busy with its own size.
             if (tracked.ratio && tracked.ratio !== previous)
@@ -242,7 +243,7 @@ export default class PipCorner extends Extension {
                     return restored();
                 const state = this._windows.get(window);
                 if (state?.effect && this._grabbedWindow === window)
-                    syncCorners(window, state, normalSize(window));
+                    this._syncCorners(window, state, normalSize(window));
                 if (state)
                     this._updateWindow(window);
             },
@@ -290,6 +291,7 @@ export default class PipCorner extends Extension {
             return;
 
         tracked.small = small;
+        tracked.inPlace = small;
         tracked.stopResize?.();
         if (small)
             tracked.home = normalSize(window) ? window.get_frame_rect() : null;
@@ -340,7 +342,7 @@ export default class PipCorner extends Extension {
         if (this._windows.has(window))
             return;
 
-        const auto = !isBrowserPiP(window);
+        const auto = !this._tracked.get(window).small && !hasPiPClass(window);
         if (auto && !this._matchesAutoApp(window))
             return;
 
@@ -351,15 +353,44 @@ export default class PipCorner extends Extension {
         // Client-side decorations can shift the frame as Shell finishes
         // restoring a fullscreen window, without another size change.
         window.get_compositor_private()?.connectObject('effects-completed', () => {
-            if (state.active && !state.timeline && !window.minimized && this._grabbedWindow !== window)
+            // With animations off, a monitor move can finish its effect before
+            // Mutter has switched monitors. Let window-entered-monitor place it.
+            if (state.active && !state.timeline && !window.minimized && this._grabbedWindow !== window &&
+                global.display.get_monitor_index_for_rect(window.get_frame_rect()) === window.get_monitor())
                 this._updateWindow(window);
         }, this._signals);
         this._updateWindow(window, opening);
+        if (opening && state.active && state.browser)
+            this._sizeBrowser(window, state.corner);
+    }
+
+    _sizeBrowser(window, corner) {
+        const saved = this._settings.get_boolean('remember-size') && this._settings.get_int('last-width');
+        const custom = this._settings.get_boolean('custom-width') && this._settings.get_int('default-width');
+        const width = saved || custom;
+        if (!width || !window.allows_resize())
+            return;
+
+        const frame = window.get_frame_rect();
+        const area = window.get_work_area_current_monitor();
+        const size = fitWindow(window, area, width, frame.width / frame.height);
+        if (!size || (size.width === frame.width && size.height === frame.height))
+            return;
+        const { x, y } = cornerPosition(corner, this._settings.get_int('offset'), area, size);
+        window.move_resize_frame(true, x, y, size.width, size.height);
+    }
+
+    _syncCorners(window, state, active) {
+        const rounded = active && state.browser && this._settings.get_boolean('rounded-corners');
+        syncCorners(window, state, rounded ? this._settings.get_int('corner-radius') : 0);
     }
 
     _syncAspectLock(window, state) {
         // An app that can ask for a shape is responsible for it, also while it doesn't.
-        state.managed = Boolean(this._tracked.get(window)?.managed);
+        const tracked = this._tracked.get(window);
+        state.managed = Boolean(tracked.managed);
+        // Players that switch in place or request a shape choose their own PiP size.
+        state.browser = !state.auto && !tracked.inPlace && !state.managed;
         setAspectLock(window, state,
             !state.managed && this._settings.get_boolean('lock-aspect-ratio'));
     }
@@ -426,8 +457,8 @@ export default class PipCorner extends Extension {
             // It stayed on all workspaces while it was tiled.
             this._syncAttributes(window, state);
         }
-        if (!state.auto)
-            syncCorners(window, state, active && this._settings.get_boolean('rounded-corners'));
+        if (state.browser)
+            this._syncCorners(window, state, active);
         if (active)
             this._move(window, state, state.corner, !opening);
     }
@@ -461,7 +492,7 @@ export default class PipCorner extends Extension {
         stopMotion(state);
         clearOverviewClone(state);
         setAspectLock(window, state, false);
-        syncCorners(window, state, false);
+        syncCorners(window, state, 0);
         if (restore) {
             const { active } = state;
             state.active = false;
@@ -472,6 +503,12 @@ export default class PipCorner extends Extension {
     }
 
     _settingChanged(key) {
+        if (key === 'last-width')
+            return;
+        if (key === 'default-width' || key === 'custom-width' || key === 'remember-size') {
+            this._settings.reset('last-width');
+            return;
+        }
         if (key === 'auto-pip-apps') {
             this._autoApps = new Set(this._settings.get_strv(key));
             for (const [window, state] of this._windows) {
@@ -507,8 +544,8 @@ export default class PipCorner extends Extension {
             if (key === 'do-not-show-on-overview') {
                 clearOverviewClone(state);
                 this._refreshOverview(window, this._settings.get_boolean(key));
-            } else if (key === 'rounded-corners') {
-                syncCorners(window, state, !state.auto && this._settings.get_boolean(key));
+            } else if (key === 'rounded-corners' || key === 'corner-radius') {
+                this._syncCorners(window, state, true);
             } else if (key === 'corner' || key === 'offset') {
                 const corner = key === 'corner'
                     ? this._freeCorner(window, this._settings.get_string(key), 1, true) : state.corner;
@@ -538,6 +575,9 @@ export default class PipCorner extends Extension {
         if (!state)
             return;
 
+        if (state.resizing && state.browser && state.active && normalSize(window) &&
+            this._settings.get_boolean('remember-size'))
+            this._settings.set_int('last-width', window.get_frame_rect().width);
         state.resizing = false;
         if (state.active && isMove(op) && normalSize(window)) {
             const nearest = nearestCorner(window.get_work_area_current_monitor(), window.get_frame_rect());

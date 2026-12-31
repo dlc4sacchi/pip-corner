@@ -34,16 +34,31 @@ Enable **Do Not Show in Overview** to fade PiP out as you enter Overview and
 back in as you leave. The fade follows your gesture in either direction.
 PiP stays out of workspace previews and thumbnails.
 
+## Browser PiP
+
+Open **Browser PiP** in preferences to set the starting size and appearance.
+
+- **Use Custom Width** starts new windows at the width you choose, initially
+  480 pixels. Leave it off to use the browser’s size.
+- **Remember Last Size** reuses the width of the last browser PiP you resized
+  by hand. Until you resize one, the starting width applies. Changing that
+  width or turning either switch on or off clears the remembered size.
+- **Round Browser PiP Corners** is on by default on Wayland. Adjust **Corner
+  Radius** from 1 to 100 pixels. The default is 12. Turning rounding off
+  keeps your radius for next time.
+
+Both size switches start off. The height follows each new video’s proportions.
+The window must fit the monitor’s work area and the browser’s size limits.
+Bioscope keeps its own width setting. Apps selected for **Automatic PiP**
+keep the size you gave them and their own corners.
+
 ## Video shape
 
-Both switches are on by default in **General** and apply to open windows.
-
-- **Round Browser PiP Corners** gives browser PiP windows a 12-pixel radius on Wayland.
-  Apps in **Automatic PiP** keep their own corners.
-- **Lock Aspect Ratio** keeps each PiP window in proportion as you resize it.
-  Browser PiP uses its opening proportions. For an app such as Showtime,
-  start with the video filling the player before shrinking it into PiP.
-  GNOME 51 applies the lock during the drag. Earlier versions adjust on release.
+**Lock Aspect Ratio** in **General** is on by default. It keeps each PiP
+window in proportion as you resize it. Browser PiP uses its opening proportions.
+For an app such as Showtime, start with the video filling the player before
+shrinking it into PiP. GNOME 51 applies the lock during the drag. Earlier
+versions adjust on release.
 
 The lock prevents new black bars caused by resizing. It cannot remove bars
 encoded in a video or override an app’s size limits. If the video changes
@@ -62,8 +77,9 @@ changing the title to `Picture-in-Picture`.
 2. Shrink its window to **35% or less** of both the usable width and height of the monitor.
 3. Enlarge either dimension past **40%** to leave PiP. The gap prevents flicker as you resize.
 
-The list starts empty. You can set the limit from 15% to 75%, and remove an app
-to stop managing its windows. Changes apply to open windows.
+The list starts empty. This percentage controls when PiP starts. You can set
+the limit from 15% to 75% and remove an app to stop managing its windows.
+Changes apply to open windows.
 
 Browser PiP works independently of the list, in every language Chrome or Firefox
 has a name for it. Windows that a page opens with Document Picture-in-Picture look
@@ -156,13 +172,15 @@ installed, `./tests/all.sh` also checks that both extensions work together.
 With Dash to Dock installed in your user account and `gdctl` available, run
 `PIP_TEST_PART=displays ./tests/headless.sh` to test a virtual 4K display at
 100%, 150%, 200% and 125% alongside a 1920×1200 display at 100%. This also
-checks a fixed dock and moving PiP windows between monitors.
+checks a fixed dock and moving PiP windows between monitors. Add
+`PIP_TEST_MOTION=off` to repeat without animations.
 
 Run `PIP_TEST_CHROME=1 ./tests/headless.sh` for the Chrome resize regression
 test. It uses `google-chrome` with a disposable profile and a 1920×1200 virtual
 monitor. It briefly pauses the test browser after each press to exercise a
 delayed Wayland resize request. The test checks that edge and corner drags
 leave the maximized or fullscreen browser window in place and restore focus.
+It also checks the opening width and reopens PiP after a manual resize.
 
 To try the same extension in a visible nested Shell, run `./tests/playground.sh`
 from a Wayland session with Mutter Devkit installed. Click **Open PiP** for a

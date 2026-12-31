@@ -20,6 +20,7 @@ start install tests/install.sh
 start placement gjs -m tests/placement.js
 start pip PIP_TEST_PART=pip tests/headless.sh
 start player PIP_TEST_PART=player tests/headless.sh
+start browser PIP_TEST_PART=browser tests/headless.sh
 start no-hook PIP_TEST_PART=pip PIP_TEST_NO_HOOK=1 tests/headless.sh
 if [[ -d "${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/tiling-assistant@leleat-on-github" ]]; then
     start tiling PIP_TEST_PART=tiling tests/headless.sh

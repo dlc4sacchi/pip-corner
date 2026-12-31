@@ -66,12 +66,17 @@ fi
 if ! timeout -k 3 75 dbus-run-session -- bash -eu -c '
     hook="$HOME/hook.so"
     if [[ ${PIP_TEST_NO_HOOK:-0} == 1 ]]; then hook=""; fi
-    monitors=(--virtual-monitor "$PIP_TEST_MONITOR")
+    monitors=(--virtual-monitor "$PIP_TEST_MONITOR" --force-animations)
     if [[ ${PIP_TEST_PART:-} == displays ]]; then
         monitors=(--virtual-monitor 3840x2160@60 --virtual-monitor 1920x1200@60)
+        if [[ ${PIP_TEST_MOTION:-on} == off ]]; then
+            gsettings set org.gnome.desktop.interface enable-animations false
+        else
+            monitors+=(--force-animations)
+        fi
     fi
     LD_PRELOAD="$hook" gnome-shell --wayland --headless --no-x11 \
-        "${monitors[@]}" --wayland-display "$WAYLAND_DISPLAY" --force-animations &
+        "${monitors[@]}" --wayland-display "$WAYLAND_DISPLAY" &
     shell=$!
     trap "kill $shell 2>/dev/null || true; wait $shell || true" EXIT
     until [[ -e "$HOME/result" ]]; do
@@ -84,7 +89,16 @@ if ! timeout -k 3 75 dbus-run-session -- bash -eu -c '
     exit 1
 fi
 grep 'PiP test ' "$root/shell.log"
-if grep -E 'JS ERROR|[[:alnum:]]+-CRITICAL|Clutter-WARNING' "$root/shell.log"; then
+# Dash to Dock rebuilds its actors on each monitor change. This allocation
+# warning occurs even with PiP Corner disabled. Keep it visible in the log.
+checked="$root/shell.log"
+if [[ ${PIP_TEST_PART:-} == displays ]]; then
+    warning="Clutter-WARNING .*Can't update stage views actor unnamed \[ClutterActor\] is on because it needs an allocation"
+    grep -m1 "$warning" "$root/shell.log" || true
+    checked="$root/checked.log"
+    grep -v "$warning" "$root/shell.log" > "$checked"
+fi
+if grep -E 'JS ERROR|[[:alnum:]]+-CRITICAL|Clutter-WARNING' "$checked"; then
     cat "$root/shell.log" >&2
     exit 1
 fi

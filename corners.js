@@ -7,6 +7,7 @@ import Shell from 'gi://Shell';
 const uniforms = `
     uniform vec2 pipBuffer;
     uniform vec4 pipFrame;
+    uniform float pipRadius;
 `;
 
 // Use the visible frame inside the buffer, excluding client-side shadow padding.
@@ -14,7 +15,7 @@ const uniforms = `
 const mask = `
     vec2 p = cogl_tex_coord_in[0].xy * pipBuffer - pipFrame.xy;
     vec2 halfSize = pipFrame.zw * 0.5;
-    float radius = min(12.0, min(halfSize.x, halfSize.y));
+    float radius = min(pipRadius, min(halfSize.x, halfSize.y));
     vec2 d = abs(p - halfSize) - halfSize + radius;
     float dist = length(max(d, 0.0)) - radius;
     float edge = max(0.001, 0.5 * fwidth(dist));
@@ -34,9 +35,9 @@ const RoundedCorners = Shell.GLSLEffect
         }
     });
 
-export function syncCorners(window, state, enabled) {
+export function syncCorners(window, state, radius) {
     // Mutter draws a shadow around X11 windows, so the mask would miss their corners.
-    if (!enabled || window.get_client_type() !== Meta.WindowClientType.WAYLAND) {
+    if (!radius || window.get_client_type() !== Meta.WindowClientType.WAYLAND) {
         state.effect?.get_actor()?.remove_effect(state.effect);
         state.effect = null;
         return;
@@ -54,6 +55,7 @@ export function syncCorners(window, state, enabled) {
         const uniform = Shell.GLSLEffect ? state.effect.get_uniform_location(name) : name;
         state.effect.set_uniform_float(uniform, values.length, values);
     };
+    set('pipRadius', [radius]);
     set('pipBuffer', [buffer.width, buffer.height]);
     set('pipFrame', [frame.x - buffer.x, frame.y - buffer.y, frame.width, frame.height]);
 }

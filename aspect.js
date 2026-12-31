@@ -153,6 +153,16 @@ export function followApp(window, state, changed) {
     update();
 }
 
+// Opening a browser PiP and reshaping a player both respect the client's size hints.
+export function fitWindow(window, area, width, ratio) {
+    const min = frameLimit(window, window.get_min_size?.(), { width: 1, height: 1 });
+    const max = frameLimit(window, window.get_max_size?.(), area);
+    return aspectSize({ width }, ratio, 'width', min, {
+        width: Math.min(max.width, area.width),
+        height: Math.min(max.height, area.height),
+    });
+}
+
 // The frame an app's window gets for its shape: as large as before, around the same middle.
 export function shapedFrame(window, ratio) {
     const frame = window.get_frame_rect();
@@ -160,13 +170,7 @@ export function shapedFrame(window, ratio) {
         return null;
 
     const area = window.get_work_area_current_monitor();
-    const min = frameLimit(window, window.get_min_size(), { width: 1, height: 1 });
-    const max = frameLimit(window, window.get_max_size(), area);
-    const height = Math.sqrt(frame.width * frame.height / ratio);
-    const size = aspectSize({ width: height * ratio, height }, ratio, 'height', min, {
-        width: Math.min(max.width, area.width),
-        height: Math.min(max.height, area.height),
-    });
+    const size = fitWindow(window, area, Math.sqrt(frame.width * frame.height * ratio), ratio);
     if (!size)
         return null;
 

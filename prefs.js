@@ -48,12 +48,46 @@ function chooseApp(window, settings, _) {
     dialog.present(window);
 }
 
+function addBrowserPage(window, settings, _) {
+    const page = new Adw.PreferencesPage({
+        title: _('Browser PiP'), icon_name: 'web-browser-symbolic',
+    });
+    const size = new Adw.PreferencesGroup({
+        title: _('Opening Size'),
+        description: _('Use the browser’s size or set a width. Height follows the video. Bioscope and apps in Automatic PiP keep their own sizes.'),
+    });
+    const style = new Adw.PreferencesGroup({ title: _('Appearance') });
+    const addControl = (group, toggle, label, key, title, min, max, step) => {
+        const row = new Adw.SwitchRow({ title: label });
+        settings.bind(toggle, row, 'active', Gio.SettingsBindFlags.DEFAULT);
+        group.add(row);
+        const spin = Adw.SpinRow.new_with_range(min, max, step);
+        spin.title = title;
+        settings.bind(key, spin, 'value', Gio.SettingsBindFlags.DEFAULT);
+        settings.bind(toggle, spin, 'sensitive', Gio.SettingsBindFlags.GET);
+        group.add(spin);
+    };
+    addControl(size, 'custom-width', _('Use Custom Width'), 'default-width',
+        _('Starting Width (px)'), 160, 7680, 10);
+    const remember = new Adw.SwitchRow({
+        title: _('Remember Last Size'),
+        subtitle: _('After you resize a window, use its width for the next video. Changing the starting width resets it.'),
+    });
+    settings.bind('remember-size', remember, 'active', Gio.SettingsBindFlags.DEFAULT);
+    size.add(remember);
+    addControl(style, 'rounded-corners', _('Round Browser PiP Corners'), 'corner-radius',
+        _('Corner Radius (px)'), 1, 100, 1);
+    page.add(size);
+    page.add(style);
+    window.add(page);
+}
+
 function addAutoPiPPage(window, settings, _) {
     const page = new Adw.PreferencesPage({
         title: _('Automatic PiP'), icon_name: 'view-app-grid-symbolic',
     });
     const size = new Adw.PreferencesGroup({
-        title: _('Window Size'),
+        title: _('When to Enter PiP'),
         description: _('Both dimensions must fit within this percentage of the usable screen. Enlarge either dimension by five percentage points past the limit to leave PiP.'),
     });
     const limit = Adw.SpinRow.new_with_range(15, 75, 1);
@@ -122,8 +156,6 @@ export default class PipCornerPreferences extends ExtensionPreferences {
             settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
             behaviorGroup.add(row);
         };
-        addSwitch('rounded-corners', _('Round Browser PiP Corners'),
-            _('Keep the original corners of apps selected for Automatic PiP'));
         addSwitch('lock-aspect-ratio', _('Lock Aspect Ratio'),
             _('Keep video proportions when resizing any PiP window'));
         addSwitch('always-on-top', _('Always on Top'),
@@ -176,6 +208,7 @@ export default class PipCornerPreferences extends ExtensionPreferences {
         positionGroup.add(offsetRow);
 
         window.add(page);
+        addBrowserPage(window, settings, _);
         addAutoPiPPage(window, settings, _);
     }
 }
