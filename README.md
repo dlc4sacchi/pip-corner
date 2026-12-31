@@ -11,8 +11,13 @@
 | --- | --- |
 | Scroll down | Move clockwise. From the bottom right, the next stop is the bottom left. |
 | Scroll up | Move counterclockwise. Reverse during a slide to go back. |
-| Drag and release | Snap to the nearest corner and remember it for next time. |
-| Swipe vertically on a touchpad | Move one corner per gesture. |
+| Drag and release | Snap to a free corner and remember it for next time. |
+| Swipe vertically on a touchpad | Move to the next free corner once per gesture. |
+
+If another PiP already occupies your starting corner, the new window takes
+the next free corner clockwise on that monitor. Dragging uses the same rule
+from the nearest corner. Scrolling skips occupied corners in either direction.
+With all four corners taken, a fifth window shares the starting corner.
 
 On Wayland, hold **Super** while scrolling or [install plain scrolling](#optional-plain-scrolling-on-wayland).
 Scrolling leaves your starting corner unchanged. Adjust the corner and offset
@@ -147,6 +152,11 @@ to an absolute video path to use a different local clip.
 
 If [Tiling Assistant](https://extensions.gnome.org/extension/3733/tiling-assistant/) is
 installed, `./tests/all.sh` also checks that both extensions work together.
+
+With Dash to Dock installed in your user account and `gdctl` available, run
+`PIP_TEST_PART=displays ./tests/headless.sh` to test a virtual 4K display at
+100%, 150%, 200% and 125% alongside a 1920×1200 display at 100%. This also
+checks a fixed dock and moving PiP windows between monitors.
 
 Run `PIP_TEST_CHROME=1 ./tests/headless.sh` for the Chrome resize regression
 test. It uses `google-chrome` with a disposable profile and a 1920×1200 virtual

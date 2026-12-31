@@ -13,7 +13,7 @@ import {
     correctAspect, followApp, isTiled, normalSize, setAspectLock, shapedFrame, unfollowApp,
 } from './aspect.js';
 import { syncCorners } from './corners.js';
-import { cornerPosition, fitsAutoPiP, nearestCorner, rotateCorner } from './placement.js';
+import { CORNERS, cornerPosition, fitsAutoPiP, nearestCorner, rotateCorner } from './placement.js';
 import { isPiPTitle } from './titles.js';
 
 const POINTER_BUTTONS = Clutter.ModifierType.BUTTON1_MASK |
@@ -189,7 +189,12 @@ export default class PipCorner extends Extension {
             // After a tiling extension has placed the dragged window
             'grab-op-end', (_display, window, op) => this._endGrab(window, op),
             GObject.ConnectFlags.AFTER,
-            'window-entered-monitor', (_display, _monitor, window) => this._updateWindow(window),
+            'window-entered-monitor', (_display, _monitor, window) => {
+                const state = this._windows.get(window);
+                if (state?.active && this._grabbedWindow !== window)
+                    state.corner = this._freeCorner(window, state.corner);
+                this._updateWindow(window);
+            },
             'workareas-changed', () => {
                 for (const window of this._windows.keys())
                     this._updateWindow(window);
@@ -200,17 +205,8 @@ export default class PipCorner extends Extension {
         global.window_manager.connectObject('map', (_wm, actor) =>
             this._addWindow(actor.get_meta_window(), true), this._signals);
 
-        if (GObject.signal_lookup('pip-before-client-scroll', Clutter.Stage.$gtype)) {
-            global.stage.connectObject('pip-before-client-scroll',
-                (_stage, event, actor) => this._handlePiPScroll(event, actor), this._signals);
-        } else {
-            // Without the hook, Mutter exposes window-action-modified scroll.
-            this._scrollFilterId = Clutter.event_add_filter(null,
-                (event, actor) => this._handlePiPScroll(event, actor));
-            // Shell can shut down without disabling extensions first.
-            global.connectObject('shutdown', () => this._removeScrollFilter(), this._signals);
-        }
-
+        // Shell can shut down without disabling extensions first.
+        global.connectObject('shutdown', () => this._syncScroll(false), this._signals);
         for (const actor of global.get_window_actors())
             this._addWindow(actor.get_meta_window(), false);
         this._queueFocusRestore();
@@ -236,13 +232,19 @@ export default class PipCorner extends Extension {
         const restored = () => {
             tracked.stopResize?.();
             this._queueShape(window, tracked, 300);
+            this._updateWindow(window);
         };
         window.connectObject(
             'notify::title', () => this._titleChanged(window, tracked),
             // Tiling extensions don't announce that they let go of a window.
             'size-changed', () => {
                 if (tracked.shapeLater && normalSize(window) && this._grabbedWindow !== window)
-                    restored();
+                    return restored();
+                const state = this._windows.get(window);
+                if (state?.effect && this._grabbedWindow === window)
+                    syncCorners(window, state, normalSize(window));
+                if (state)
+                    this._updateWindow(window);
             },
             'notify::fullscreen', restored,
             'notify::maximized-horizontally', restored,
@@ -251,7 +253,9 @@ export default class PipCorner extends Extension {
         this._watchWindow(window, opening);
     }
 
-    _forgetWindow(window) {
+    _forgetWindow(window, restore = false) {
+        if (this._windows.has(window))
+            this._unwatchWindow(window, restore);
         const tracked = this._tracked.get(window);
         this._tracked.delete(window);
         this._stopWaiting(window, tracked);
@@ -264,6 +268,8 @@ export default class PipCorner extends Extension {
 
     // Give a window the shape its app asks for, unless something else decides its size.
     _queueShape(window, tracked, delay) {
+        if (!tracked.ratio)
+            return;
         if (tracked.shapeId)
             GLib.Source.remove(tracked.shapeId);
         tracked.shapeId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, delay, () => {
@@ -342,22 +348,11 @@ export default class PipCorner extends Extension {
         state.limit = this._settings.get_int('auto-pip-size');
         this._windows.set(window, state);
         this._syncAspectLock(window, state);
-        const update = () => this._updateWindow(window);
-        window.connectObject(
-            'size-changed', () => {
-                if (state.effect && this._grabbedWindow === window)
-                    syncCorners(window, state, normalSize(window));
-                update();
-            },
-            'notify::fullscreen', update,
-            'notify::maximized-horizontally', update,
-            'notify::maximized-vertically', update,
-            'unmanaged', () => this._unwatchWindow(window, false), this._signals);
         // Client-side decorations can shift the frame as Shell finishes
         // restoring a fullscreen window, without another size change.
         window.get_compositor_private()?.connectObject('effects-completed', () => {
             if (state.active && !state.timeline && !window.minimized && this._grabbedWindow !== window)
-                update();
+                this._updateWindow(window);
         }, this._signals);
         this._updateWindow(window, opening);
     }
@@ -367,6 +362,27 @@ export default class PipCorner extends Extension {
         state.managed = Boolean(this._tracked.get(window)?.managed);
         setAspectLock(window, state,
             !state.managed && this._settings.get_boolean('lock-aspect-ratio'));
+    }
+
+    // Reserve destinations even while windows are still sliding. When changing
+    // the preference, assign corners in order, ignoring the old destinations.
+    _freeCorner(window, preferred, step = 1, reassign = false) {
+        const occupied = new Set();
+        const sticky = window.is_on_all_workspaces() || this._settings.get_boolean('always-on-all-workspaces');
+        for (const [other, state] of this._windows) {
+            if (other === window && reassign)
+                break;
+            if (other !== window && state.active && other.get_monitor() === window.get_monitor() &&
+                (sticky || other.located_on_workspace(window.get_workspace())))
+                occupied.add(state.corner);
+        }
+        let corner = preferred;
+        for (let i = 0; i < CORNERS.length; i++) {
+            if (!occupied.has(corner))
+                return corner;
+            corner = rotateCorner(corner, step);
+        }
+        return preferred;
     }
 
     _updateWindow(window, opening = false) {
@@ -394,7 +410,9 @@ export default class PipCorner extends Extension {
         }
         if (active !== state.active) {
             state.active = active;
-            state.corner = this._settings.get_string('corner');
+            this._syncScroll();
+            if (active)
+                state.corner = this._freeCorner(window, this._settings.get_string('corner'));
             this._syncAttributes(window, state);
             if (this._settings.get_boolean('do-not-show-on-overview'))
                 this._refreshOverview(window, active);
@@ -437,7 +455,8 @@ export default class PipCorner extends Extension {
     _unwatchWindow(window, restore) {
         const state = this._windows.get(window);
         this._windows.delete(window);
-        window.disconnectObject(this._signals);
+        if (state.active)
+            this._syncScroll();
         window.get_compositor_private()?.disconnectObject(this._signals);
         stopMotion(state);
         clearOverviewClone(state);
@@ -491,7 +510,8 @@ export default class PipCorner extends Extension {
             } else if (key === 'rounded-corners') {
                 syncCorners(window, state, !state.auto && this._settings.get_boolean(key));
             } else if (key === 'corner' || key === 'offset') {
-                const corner = key === 'corner' ? this._settings.get_string(key) : state.corner;
+                const corner = key === 'corner'
+                    ? this._freeCorner(window, this._settings.get_string(key), 1, true) : state.corner;
                 if (window !== this._grabbedWindow)
                     this._move(window, state, corner);
             } else {
@@ -520,7 +540,8 @@ export default class PipCorner extends Extension {
 
         state.resizing = false;
         if (state.active && isMove(op) && normalSize(window)) {
-            state.corner = nearestCorner(window.get_work_area_current_monitor(), window.get_frame_rect());
+            const nearest = nearestCorner(window.get_work_area_current_monitor(), window.get_frame_rect());
+            state.corner = this._freeCorner(window, nearest);
             // Only a drag changes the default. Leave other open players where they are.
             this._savingCorner = true;
             try {
@@ -585,7 +606,7 @@ export default class PipCorner extends Extension {
             return Clutter.EVENT_STOP;
         const current = state.timeline ? state.corner :
             nearestCorner(window.get_work_area_current_monitor(), window.get_frame_rect());
-        this._move(window, state, rotateCorner(current, step));
+        this._move(window, state, this._freeCorner(window, rotateCorner(current, step), step));
         state.lastStep = step;
         return Clutter.EVENT_STOP;
     }
@@ -706,24 +727,34 @@ export default class PipCorner extends Extension {
         visit(Main.layoutManager.overviewGroup);
     }
 
-    _removeScrollFilter() {
-        if (this._scrollFilterId) {
-            Clutter.event_remove_filter(this._scrollFilterId);
-            this._scrollFilterId = 0;
+    // Without the native hook, a Clutter filter sees every input event.
+    // Keep either path connected only while a PiP can receive scrolls.
+    _syncScroll(active = [...this._windows.values()].some(state => state.active)) {
+        if (!active) {
+            this._stopScroll?.();
+            this._stopScroll = null;
+            this._wheelTime = null;
+        } else if (!this._stopScroll) {
+            if (GObject.signal_lookup('pip-before-client-scroll', Clutter.Stage.$gtype)) {
+                const id = global.stage.connect('pip-before-client-scroll',
+                    (_stage, event, actor) => this._handlePiPScroll(event, actor));
+                this._stopScroll = () => global.stage.disconnect(id);
+            } else {
+                const id = Clutter.event_add_filter(null,
+                    (event, actor) => this._handlePiPScroll(event, actor));
+                this._stopScroll = () => Clutter.event_remove_filter(id);
+            }
         }
     }
 
     disable() {
-        this._removeScrollFilter();
         this._signals.destroy();
         this._overviewAdjustment = null;
         if (this._focusRestoreId)
             GLib.Source.remove(this._focusRestoreId);
         this._injections.clear();
-        for (const window of this._windows.keys())
-            this._unwatchWindow(window, true);
         for (const window of this._tracked.keys())
-            this._forgetWindow(window);
+            this._forgetWindow(window, true);
         this._grabbedWindow = null;
         this._signals = null;
         this._settings = null;

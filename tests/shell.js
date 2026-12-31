@@ -77,7 +77,7 @@ function checkRatio(window, ratio) {
         `Expected aspect ratio ${ratio}, got ${width}×${height}`);
 }
 
-async function checkCorners(window, rounded) {
+async function checkCorners(window, rounded, inset = 0) {
     const shot = new Shell.Screenshot();
     const frame = window.get_frame_rect();
     const pixel = async (x, y) => {
@@ -85,9 +85,9 @@ async function checkCorners(window, rounded) {
         return color.to_string();
     };
     const center = await pixel(80, 80);
-    for (const x of [0, frame.width - 1]) {
+    for (const x of [inset, frame.width - 1 - inset]) {
         assert(await pixel(x, 40) === center, 'Mask clipped a vertical edge');
-        for (const y of [0, frame.height - 1]) {
+        for (const y of [inset, frame.height - 1 - inset]) {
             assert((await pixel(x, y) !== center) === rounded, 'Incorrect corner mask');
             assert(await pixel(40, y) === center, 'Mask clipped a horizontal edge');
         }
@@ -488,6 +488,56 @@ export default class TestManager extends Manager {
         console.log('PiP test passed next shape, interrupted, tiled and maximized');
     }
 
+    async checkDisplays() {
+        const workspace = global.workspace_manager.get_active_workspace();
+        const area = i => workspace.get_work_area_for_monitor(i);
+        const geometry = i => global.display.get_monitor_geometry(i);
+        const dock = Main.extensionManager.lookup('dash-to-dock@micxgx.gmail.com').stateObj
+            .getSettings('org.gnome.shell.extensions.dash-to-dock');
+        this._settings.set_int('offset', 0);
+        this._settings.set_string('corner', 'bottom-left');
+        this._input.pointer.notify_absolute_motion(this._input.now(), 500, 300);
+        await delay(200);
+        const one = await launch('Picture-in-Picture', 'org.example.PipPlayer');
+        const two = await launch('Bild im Bild', 'org.example.PipGerman');
+        assert(geometry(0).width === 3840 && geometry(1).width === 1920, 'Expected 4K and 1920px');
+        for (const scale of [1, 1.5, 2, 1.25]) {
+            if (scale !== 1) {
+                const config = Gio.Subprocess.new(['gdctl', 'set', '-L', '-M', 'Meta-0', '--primary',
+                    '--scale', String(scale), '-L', '-M', 'Meta-1', '--scale', '1', '--right-of', 'Meta-0'],
+                Gio.SubprocessFlags.NONE);
+                await new Promise(resolve => config.wait_async(null, resolve));
+                assert(config.get_successful(), 'Could not set scale ' + scale);
+            }
+            await until(() => geometry(0).width === 3840 / scale && geometry(1).width === 1920 &&
+                area(0).x > 0 && area(1).x > geometry(1).x, 'Dock did not reserve space on both displays');
+            await delay(750);
+            checkCorner(one, 'bottom-left', 0);
+            checkCorner(two, 'top-left', 0);
+            // The outermost pixel may straddle the window edge at fractional scales.
+            await checkCorners(one, true, Number(!Number.isInteger(scale)));
+            console.log('PiP test passed 4K at', scale, 'with 100% second display and fixed dock');
+        }
+        one.move_to_monitor(1);
+        await delay(700);
+        assert(one.get_monitor() === 1, 'PiP did not move to second monitor');
+        this._settings.set_string('corner', 'top-left');
+        await delay(600);
+        checkCorner(one, 'top-left', 0);
+        checkCorner(two, 'top-left', 0);
+        one.move_to_monitor(0);
+        await delay(700);
+        assert(one.get_monitor() === 0, 'PiP did not return to first monitor');
+        checkCorner(one, 'top-right', 0);
+        checkCorner(two, 'top-left', 0);
+        dock.set_string('dock-position', 'RIGHT');
+        await until(() => area(0).x + area(0).width < geometry(0).width, 'Right dock not reserved');
+        await delay(650);
+        checkCorner(one, 'top-right', 0);
+        checkCorner(two, 'top-left', 0);
+        console.log('PiP test passed separate monitor corners, moving between displays and moving dock');
+    }
+
     async runTests() {
         const modified = GLib.getenv('PIP_TEST_NO_HOOK') === '1';
         const hook = GObject.signal_lookup('pip-before-client-scroll', Clutter.Stage.$gtype);
@@ -500,6 +550,8 @@ export default class TestManager extends Manager {
         if (GLib.getenv('PIP_TEST_CHROME') === '1')
             return checkChrome(this);
         const part = GLib.getenv('PIP_TEST_PART');
+        if (part === 'displays')
+            return this.checkDisplays();
         if (part === 'tiling')
             return this.checkTiling();
         if (part === 'player') {
@@ -508,6 +560,7 @@ export default class TestManager extends Manager {
             return this.checkPlayer();
         }
         const other = await launch('Normal', 'org.example.PipTest');
+        assert(!this._stopScroll, 'Listening for scrolls without PiP');
         const opening = [];
         const paintId = global.stage.connect('after-paint', () => {
             const actor = global.get_window_actors().find(a =>
@@ -533,9 +586,34 @@ export default class TestManager extends Manager {
         // Chrome in Polish
         const translated = await launch('Obraz w\u00a0obrazie', 'org.example.PipPolish');
         assert(translated.is_above(), 'PiP with a translated title was ignored');
+        checkCorner(pip, 'bottom-right');
+        checkCorner(translated, 'bottom-left');
+        const third = await launch('Bild im Bild', 'org.example.PipGerman');
+        const fourth = await launch('Imagen en imagen', 'org.example.PipSpanish');
+        checkCorner(third, 'top-left');
+        checkCorner(fourth, 'top-right');
+        const fifth = await launch('Pilt pildis', 'org.example.PipEstonian');
+        checkCorner(fifth, 'bottom-right');
+        fifth.delete(global.get_current_time());
+        await until(() => !this._windows.has(fifth), 'Fifth PiP did not close');
+        this._settings.set_string('corner', 'bottom-left');
+        await delay(500);
+        checkCorner(pip, 'bottom-left');
+        checkCorner(translated, 'top-left');
+        checkCorner(third, 'top-right');
+        checkCorner(fourth, 'bottom-right');
         translated.delete(global.get_current_time());
         await until(() => !this._windows.has(translated), 'Translated PiP did not close');
-        await delay(400);
+        const replacement = await launch('Bild-i-bild', 'org.example.PipSwedish');
+        checkCorner(replacement, 'top-left');
+        checkCorner(third, 'top-right');
+        checkCorner(fourth, 'bottom-right');
+        for (const window of [third, fourth, replacement])
+            window.delete(global.get_current_time());
+        await until(() => this._windows.size === 1, 'Extra PiPs did not close');
+        this._settings.reset('corner');
+        await delay(500);
+        console.log('PiP test passed separate corners, live preference and reuse after close');
         article.delete(global.get_current_time());
         await until(() => global.display.focus_window === other, 'Focus did not return from the page');
         console.log('PiP test passed page about picture-in-picture');
@@ -595,6 +673,16 @@ export default class TestManager extends Manager {
             await checkSlide(pip, () => wheel(direction), corner);
         }
         assert(this._settings.get_string('corner') === 'bottom-right', 'Scroll changed default');
+
+        const second = await launch('Kuva kuvassa', 'org.example.PipFinnish');
+        await hover();
+        await checkSlide(pip, () => wheel(DOWN), 'top-left');
+        await hover();
+        await checkSlide(pip, () => wheel(UP), 'bottom-right');
+        checkCorner(second, 'bottom-left');
+        second.delete(global.get_current_time());
+        await until(() => !this._windows.has(second), 'Second PiP did not close');
+        console.log('PiP test passed skipping occupied corners in both directions');
 
         const swipe = dy => pointer.notify_scroll_continuous(now(), 0, dy,
             Clutter.ScrollSource.FINGER, Clutter.ScrollFinishFlags.NONE);
@@ -766,7 +854,7 @@ export default class TestManager extends Manager {
         assert(!other.is_above() && !other.is_on_all_workspaces(), 'Unselected app pinned');
         this._settings.set_strv(appsKey, [showtimeApp, selectedApp]);
         await delay(500);
-        checkCorner(other, 'top-right', 45);
+        checkCorner(other, 'bottom-right', 45);
         assert(other.is_above() && other.is_on_all_workspaces(), 'Selected app not pinned');
         other.move_resize_frame(true, 100, 100, 480, 290);
         await delay(500);
@@ -779,7 +867,7 @@ export default class TestManager extends Manager {
         assert(!other.is_above() && !other.is_on_all_workspaces(), 'Large window still pinned');
         this._settings.set_int('auto-pip-size', 60);
         await delay(500);
-        checkCorner(other, 'top-right', 45);
+        checkCorner(other, 'bottom-right', 45);
         assert(other.is_above(), 'Size preference did not apply');
         this._settings.set_strv(appsKey, []);
         assert(!other.is_above() && !other.is_on_all_workspaces(), 'Removed app still pinned');
@@ -817,7 +905,7 @@ export default class TestManager extends Manager {
             // Resize in place. A separate move before the Wayland buffer arrives
             // would add an unrelated backwards step to the sampled slide.
             await checkSlide(player, () => player.move_resize_frame(true,
-                natural.x, natural.y, 380, 220), 'top-right', 45);
+                natural.x, natural.y, 380, 220), 'bottom-right', 45);
             assert(player.is_above() && player.is_on_all_workspaces(), 'Video did not enter PiP');
             checkRatio(player, ratio);
             assert(!player.get_compositor_private().get_effect('pip-corner-rounded'),
@@ -826,9 +914,9 @@ export default class TestManager extends Manager {
             if (modified)
                 keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
             await hover(player);
-            await checkSlide(player, () => wheel(DOWN), 'bottom-right', 45);
+            await checkSlide(player, () => wheel(DOWN), 'bottom-left', 45);
             await hover(player);
-            await checkSlide(player, () => wheel(UP), 'top-right', 45);
+            await checkSlide(player, () => wheel(UP), 'bottom-right', 45);
             if (modified)
                 keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
             await delay(150);
@@ -836,7 +924,7 @@ export default class TestManager extends Manager {
             await delay(450);
             Main.overview.hide();
             await delay(450);
-            checkCorner(player, 'top-right', 45);
+            checkCorner(player, 'bottom-right', 45);
             const after = await playbackPosition();
             assert(after > before, 'Video playback stalled');
             console.log('PiP test playback advanced', before, after);
@@ -852,7 +940,7 @@ export default class TestManager extends Manager {
                 'Fullscreen video still pinned');
             player.unmake_fullscreen();
             await delay(700);
-            checkCorner(player, 'top-right', 45);
+            checkCorner(player, 'bottom-right', 45);
             checkRatio(player, ratio);
             assert(player.is_above(), 'Video did not return to PiP from fullscreen');
             player.delete(Math.floor(now() / 1000) >>> 0);
@@ -881,6 +969,7 @@ export default class TestManager extends Manager {
         await delay(80);
         pip.delete(Math.floor(now() / 1000) >>> 0);
         await until(() => !this._windows.has(pip), 'Closed PiP still tracked');
+        assert(!this._stopScroll, 'Scroll handler survived the last PiP');
         await delay(450);
         console.log('PiP test passed disable, re-enable and close mid-slide');
 

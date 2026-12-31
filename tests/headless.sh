@@ -3,7 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 tiling=tiling-assistant@leleat-on-github
-tiling_source="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$tiling"
+extensions_dir="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions"
+dock=dash-to-dock@micxgx.gmail.com
 
 # Isolate the bus, Wayland socket, extensions and settings from the desktop.
 root=$(mktemp -d)
@@ -41,8 +42,17 @@ cp tests/window.js "$root/"
 cc -Wall -Wextra -Werror -O2 -shared -fPIC early-scroll.c -ldl -o "$root/hook.so"
 extensions="'$uuid'"
 if [[ ${PIP_TEST_PART:-} == tiling ]]; then
-    cp -rL "$tiling_source" "$XDG_DATA_HOME/gnome-shell/extensions/"
+    cp -rL "$extensions_dir/$tiling" "$XDG_DATA_HOME/gnome-shell/extensions/"
     extensions+=", '$tiling'"
+elif [[ ${PIP_TEST_PART:-} == displays ]]; then
+    cp -rL "$extensions_dir/$dock" "$XDG_DATA_HOME/gnome-shell/extensions/"
+    extensions+=", '$dock'"
+    dock_settings=(gsettings --schemadir "$XDG_DATA_HOME/gnome-shell/extensions/$dock/schemas"
+        set org.gnome.shell.extensions.dash-to-dock)
+    "${dock_settings[@]}" dock-fixed true
+    "${dock_settings[@]}" multi-monitor true
+    "${dock_settings[@]}" dock-position LEFT
+    "${dock_settings[@]}" dash-max-icon-size 53
 fi
 gsettings set org.gnome.shell enabled-extensions "[$extensions]"
 gsettings set org.gnome.shell welcome-dialog-last-shown-version "'999.0'"
@@ -56,8 +66,12 @@ fi
 if ! timeout -k 3 75 dbus-run-session -- bash -eu -c '
     hook="$HOME/hook.so"
     if [[ ${PIP_TEST_NO_HOOK:-0} == 1 ]]; then hook=""; fi
+    monitors=(--virtual-monitor "$PIP_TEST_MONITOR")
+    if [[ ${PIP_TEST_PART:-} == displays ]]; then
+        monitors=(--virtual-monitor 3840x2160@60 --virtual-monitor 1920x1200@60)
+    fi
     LD_PRELOAD="$hook" gnome-shell --wayland --headless --no-x11 \
-        --virtual-monitor "$PIP_TEST_MONITOR" --wayland-display "$WAYLAND_DISPLAY" --force-animations &
+        "${monitors[@]}" --wayland-display "$WAYLAND_DISPLAY" --force-animations &
     shell=$!
     trap "kill $shell 2>/dev/null || true; wait $shell || true" EXIT
     until [[ -e "$HOME/result" ]]; do
