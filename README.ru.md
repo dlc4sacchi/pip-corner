@@ -1,7 +1,7 @@
 <p align="center"><img src="icon.svg" width="72" alt=""></p>
 <h1 align="center">PiP Corner</h1>
 <p align="center">Перемещайте видео в свободный угол экрана, не прерывая набор текста.</p>
-<p align="center"><a href="https://github.com/dlc4sacchi/pip-corner/releases/latest/download/pip-corner%40dlc4sacchi.github.io.shell-extension.zip"><b>Скачать для GNOME 49–51</b></a> · <a href="https://raw.githubusercontent.com/dlc4sacchi/pip-corner/main/docs/walkthrough.mp4">Видео · 19 секунд</a> · <a href="README.md">English</a></p>
+<p align="center"><a href="https://github.com/dlc4sacchi/pip-corner/releases/latest/download/pip-corner%40dlc4sacchi.github.io.shell-extension.zip"><b>Скачать для GNOME 49–51</b></a> · <a href="https://raw.githubusercontent.com/dlc4sacchi/pip-corner/main/docs/walkthrough.mp4">Скачать видео (MP4, 19 с)</a> · <a href="README.md">English</a></p>
 
 ![Прокрутка с зажатой клавишей Super перемещает окно с парусником, пропуская угол с маяком.](docs/corners.gif)
 
