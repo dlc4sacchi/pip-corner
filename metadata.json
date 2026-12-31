@@ -1,5 +1,5 @@
 {
-  "description": "Slide picture-in-picture windows between corners with the scroll wheel, snap after dragging, and keep keyboard focus in your other apps.",
+  "description": "Move picture-in-picture windows between free corners with Super + scroll, snap after dragging, and keep keyboard focus in your other apps.\n\nForked from Auto PiP Manager by Leonid Nasedkin. The repository also includes the history of PiP on Top by Rafał Dzięgiel.",
   "follows-title": true,
   "gettext-domain": "pip-corner@dlc4sacchi.github.io",
   "name": "PiP Corner",

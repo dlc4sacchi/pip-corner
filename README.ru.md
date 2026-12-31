@@ -20,9 +20,19 @@
 ## Требования
 
 - GNOME Shell 49–51
-- Bash, `glib-compile-schemas` и `msgfmt` (gettext)
+- Для установки из исходников нужны Bash, `glib-compile-schemas` и `msgfmt` (gettext)
 
 ## Установка
+
+Скачайте файл **.shell-extension.zip** со [страницы релизов](https://github.com/dlc4sacchi/pip-corner/releases/latest) и выполните в папке загрузок
+
+```bash
+gnome-extensions install pip-corner@dlc4sacchi.github.io.shell-extension.zip
+# Выйдите из сеанса и войдите снова.
+gnome-extensions enable pip-corner@dlc4sacchi.github.io
+```
+
+На Wayland при прокрутке удерживайте **Super**. Для прокрутки без Super установите расширение из исходников.
 
 ```bash
 git clone https://github.com/dlc4sacchi/pip-corner.git
@@ -133,5 +143,7 @@ GNOME 51 сохраняет пропорции во время перетаск�
 ```
 
 ## Лицензия
+
+PiP Corner основан на [Auto PiP Manager](https://github.com/EvilX/nextpinp) от Leonid Nasedkin. В истории репозитория также сохранён [PiP on Top](https://github.com/Rafostar/gnome-shell-extension-pip-on-top) от Rafał Dzięgiel.
 
 [GNU GPL версии 3](LICENSE)

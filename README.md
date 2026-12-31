@@ -93,7 +93,16 @@ content and minimum window size.
 
 ## Installation
 
-You need GNOME Shell 49–51, Bash, `glib-compile-schemas` and `msgfmt` (gettext).
+On GNOME Shell 49–51, download the **.shell-extension.zip** asset from the
+[latest release](https://github.com/dlc4sacchi/pip-corner/releases/latest).
+Run this in the download folder.
+
+```sh
+gnome-extensions install pip-corner@dlc4sacchi.github.io.shell-extension.zip
+```
+
+The ZIP uses **Super + scroll** on Wayland. For plain scrolling or a source
+install, you need Bash, `glib-compile-schemas` and `msgfmt` (gettext).
 
 ```sh
 git clone https://github.com/dlc4sacchi/pip-corner.git
@@ -150,6 +159,16 @@ Don't link your checkout into the extensions folder. GNOME Shell keeps the setti
 schema open and crashes if a build rewrites it. Run `./install.sh` again to install
 your changes as a separate copy, then log out and back in.
 
+Build and test the standalone ZIP without compiling the optional scroll helper.
+
+```sh
+gnome-extensions pack --force --podir=po --extra-source=LICENSE \
+    --extra-source=placement.js --extra-source=aspect.js \
+    --extra-source=corners.js --extra-source=titles.js .
+PIP_TEST_ZIP="$PWD/pip-corner@dlc4sacchi.github.io.shell-extension.zip" \
+    PIP_TEST_PART=pip ./tests/headless.sh
+```
+
 The headless tests run a separate GNOME Shell with a virtual 1280×800 monitor,
 temporary home, isolated D-Bus session, GTK test windows and virtual input.
 They require GNOME Shell, GJS, GTK 4, a C compiler, gettext and dbus-run-session.
@@ -191,8 +210,8 @@ uses separate settings that are discarded when the session closes.
 
 ## Credits
 
-PiP Corner is a fork of [Auto PiP Manager](https://github.com/EvilX/nextpinp) and was called Auto PiP Manager (Never Focus). See [LICENSE](LICENSE).
-This repository began as a fork of [PiP on Top](https://github.com/Rafostar/gnome-shell-extension-pip-on-top),
+PiP Corner is a fork of Leonid Nasedkin’s [Auto PiP Manager](https://github.com/EvilX/nextpinp) and was called Auto PiP Manager (Never Focus). See [LICENSE](LICENSE).
+This repository began as a fork of Rafał Dzięgiel’s [PiP on Top](https://github.com/Rafostar/gnome-shell-extension-pip-on-top),
 which you can still find in the history.
 The [walkthrough](docs/walkthrough.mp4) combines two GNOME Shell recordings.
 It includes an excerpt of the GNOME Documentation Team’s

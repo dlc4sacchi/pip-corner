@@ -24,7 +24,12 @@ export MESA_SHADER_CACHE_DISABLE=true
 unset DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS SESSION_MANAGER
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 uuid=pip-corner@dlc4sacchi.github.io
-./install.sh > /dev/null
+if [[ -n ${PIP_TEST_ZIP:-} ]]; then
+    gnome-extensions install "$PIP_TEST_ZIP"
+    export PIP_TEST_NO_HOOK=1
+else
+    ./install.sh > /dev/null
+fi
 dest="$XDG_DATA_HOME/gnome-shell/extensions/$uuid"
 mv "$dest/extension.js" "$dest/manager.js"
 cp tests/shell.js "$dest/extension.js"
@@ -39,7 +44,9 @@ Exec=gjs
 Icon=video-x-generic
 EOF
 cp tests/window.js "$root/"
-cc -Wall -Wextra -Werror -O2 -shared -fPIC early-scroll.c -ldl -o "$root/hook.so"
+if [[ ${PIP_TEST_NO_HOOK:-0} != 1 ]]; then
+    cc -Wall -Wextra -Werror -O2 -shared -fPIC early-scroll.c -ldl -o "$root/hook.so"
+fi
 extensions="'$uuid'"
 if [[ ${PIP_TEST_PART:-} == tiling ]]; then
     cp -rL "$extensions_dir/$tiling" "$XDG_DATA_HOME/gnome-shell/extensions/"
