@@ -5,6 +5,7 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import { Extension, InjectionManager } from 'resource:///org/gnome/shell/extensions/extension.js';
+import { TransientSignalHolder } from 'resource:///org/gnome/shell/misc/signalTracker.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Workspace } from 'resource:///org/gnome/shell/ui/workspace.js';
 import { WorkspaceThumbnail } from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
@@ -113,7 +114,6 @@ function resizeWindow(window, state, target) {
     before.set_offscreen_redirect(Clutter.OffscreenRedirect.ALWAYS);
     before.set_position(from.x, from.y);
     before.set_size(from.width, from.height);
-    const waiting = new GObject.Object();
     let timeoutId = 0;
     const stop = state.stopResize = () => {
         if (state.stopResize !== stop)
@@ -121,8 +121,6 @@ function resizeWindow(window, state, target) {
         state.stopResize = null;
         if (timeoutId)
             GLib.Source.remove(timeoutId);
-        window.disconnectObject(waiting);
-        actor.disconnectObject(waiting);
         before.destroy();
         actor.remove_all_transitions();
         actor.set({ scale_x: 1, scale_y: 1, translation_x: 0, translation_y: 0 });
@@ -132,9 +130,9 @@ function resizeWindow(window, state, target) {
         timeoutId = 0;
         stop();
     });
-    actor.connectObject('destroy', stop, waiting);
+    actor.connectObject('destroy', stop, before);
     window.connectObject('size-changed', () => {
-        window.disconnectObject(waiting);
+        window.disconnectObject(before);
         GLib.Source.remove(timeoutId);
         timeoutId = 0;
         const to = window.get_frame_rect();
@@ -152,7 +150,7 @@ function resizeWindow(window, state, target) {
         actor.ease({
             scale_x: 1, scale_y: 1, translation_x: 0, translation_y: 0, ...motion, onStopped: stop,
         });
-    }, waiting);
+    }, before);
     move();
 }
 
@@ -164,11 +162,10 @@ export default class PipCorner extends Extension {
         this._tracked = new Map();
         this._autoApps = new Set(this._settings.get_strv('auto-pip-apps'));
         this._focusRestoreId = 0;
-        this._focusRetryId = 0;
         this._grabbedWindow = null;
         this._savingCorner = false;
         this._wheelTime = null;
-        this._signals = new GObject.Object();
+        this._signals = new TransientSignalHolder();
         this._injections = new InjectionManager();
         this._installOverviewFilters();
 
@@ -226,7 +223,7 @@ export default class PipCorner extends Extension {
         // A window can already be small when the screen is unlocked.
         const tracked = { owner: new GObject.Object(), small: isPiPTitle(window.get_title()), home: null };
         this._tracked.set(window, tracked);
-        tracked.follows = followApp(window, tracked, previous => {
+        followApp(window, tracked, previous => {
             const state = this._windows.get(window);
             if (state && state.managed !== tracked.managed) {
                 setAspectLock(window, state, false);
@@ -257,13 +254,12 @@ export default class PipCorner extends Extension {
     _forgetWindow(window) {
         const tracked = this._tracked.get(window);
         this._tracked.delete(window);
-        this._stopWaiting(tracked);
+        this._stopWaiting(window, tracked);
         if (tracked.shapeId)
             GLib.Source.remove(tracked.shapeId);
         tracked.stopResize?.();
         window.disconnectObject(tracked.owner);
-        if (tracked.follows)
-            unfollowApp(window, tracked);
+        unfollowApp(window, tracked);
     }
 
     // Give a window the shape its app asks for, unless something else decides its size.
@@ -295,10 +291,10 @@ export default class PipCorner extends Extension {
             this._unwatchWindow(window, true);
 
         // Moving a window while its app changes the size can bring the old size back.
-        this._stopWaiting(tracked);
+        this._stopWaiting(window, tracked);
         const resized = () => {
             const { home, waitId } = tracked;
-            this._stopWaiting(tracked);
+            this._stopWaiting(window, tracked);
             if (!small && home && normalSize(window)) {
                 // Around the same middle, like a new shape, unless the app is yet to resize it.
                 const { width, height } = waitId ? window.get_frame_rect() : home;
@@ -309,21 +305,20 @@ export default class PipCorner extends Extension {
             // The app may have changed its shape in the meantime.
             this._queueShape(window, tracked, 300);
         };
-        tracked.waiting = new GObject.Object();
-        window.connectObject('size-changed', resized, tracked.waiting);
+        tracked.resizedId = window.connect('size-changed', resized);
         tracked.waitId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 200, () => {
             tracked.waitId = 0;
             resized();
         });
-        tracked.stopWaiting = () => window.disconnectObject(tracked.waiting);
     }
 
-    _stopWaiting(tracked) {
+    _stopWaiting(window, tracked) {
         if (tracked.waitId)
             GLib.Source.remove(tracked.waitId);
         tracked.waitId = 0;
-        tracked.stopWaiting?.();
-        tracked.stopWaiting = null;
+        if (tracked.resizedId)
+            window.disconnect(tracked.resizedId);
+        tracked.resizedId = 0;
     }
 
     _matchesAutoApp(window) {
@@ -339,7 +334,7 @@ export default class PipCorner extends Extension {
     }
 
     _watchWindow(window, opening) {
-        if (!window || window.get_window_type() !== Meta.WindowType.NORMAL || this._windows.has(window))
+        if (this._windows.has(window))
             return;
 
         const auto = !isBrowserPiP(window);
@@ -412,10 +407,10 @@ export default class PipCorner extends Extension {
                 stopMotion(state);
                 clearOverviewClone(state);
             }
-        }
-        // It stayed on all workspaces while it was tiled.
-        if (!active && state.madeSticky)
+        } else if (!active && state.madeSticky) {
+            // It stayed on all workspaces while it was tiled.
             this._syncAttributes(window, state);
+        }
         if (!state.auto)
             syncCorners(window, state, active && this._settings.get_boolean('rounded-corners'));
         if (active)
@@ -467,8 +462,8 @@ export default class PipCorner extends Extension {
                 if (state.auto && !this._matchesAutoApp(window))
                     this._unwatchWindow(window, true);
             }
-            for (const actor of global.get_window_actors())
-                this._watchWindow(actor.get_meta_window(), false);
+            for (const window of this._tracked.keys())
+                this._watchWindow(window, false);
             return;
         }
         if (key === 'lock-aspect-ratio') {
@@ -599,7 +594,7 @@ export default class PipCorner extends Extension {
     }
 
     _queueFocusRestore() {
-        if (this._focusRestoreId || this._focusRetryId || !this._settings.get_boolean('never-in-focus') ||
+        if (this._focusRestoreId || !this._settings.get_boolean('never-in-focus') ||
             !this._windows.get(global.display.focus_window)?.active)
             return;
 
@@ -620,8 +615,8 @@ export default class PipCorner extends Extension {
         // Returning focus in that gap can give Chrome's main window the PiP
         // dimensions. A plain click has no grab-op-end, so recheck on release.
         if (global.get_pointer()[2] & POINTER_BUTTONS) {
-            this._focusRetryId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 16, () => {
-                this._focusRetryId = 0;
+            this._focusRestoreId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 16, () => {
+                this._focusRestoreId = 0;
                 this._queueFocusRestore();
             });
             return;
@@ -723,16 +718,10 @@ export default class PipCorner extends Extension {
 
     disable() {
         this._removeScrollFilter();
-        this._overviewAdjustment?.disconnectObject(this._signals);
+        this._signals.destroy();
         this._overviewAdjustment = null;
-        Main.overview.disconnectObject(this._signals);
         if (this._focusRestoreId)
             GLib.Source.remove(this._focusRestoreId);
-        if (this._focusRetryId)
-            GLib.Source.remove(this._focusRetryId);
-        for (const source of [global, global.display, global.stage, global.workspace_manager,
-            global.window_manager, this._settings])
-            source.disconnectObject(this._signals);
         this._injections.clear();
         for (const window of this._windows.keys())
             this._unwatchWindow(window, true);

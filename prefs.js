@@ -169,15 +169,9 @@ export default class PipCornerPreferences extends ExtensionPreferences {
         });
         positionGroup.add(cornerRow);
 
-        const offsetRow = new Adw.SpinRow({
-            title: _('Offset'),
-            subtitle: _('Distance from the screen corner in pixels'),
-            adjustment: new Gtk.Adjustment({
-                lower: 0,
-                upper: 50,
-                step_increment: 1,
-            }),
-        });
+        const offsetRow = Adw.SpinRow.new_with_range(0, 50, 1);
+        offsetRow.title = _('Offset');
+        offsetRow.subtitle = _('Distance from the screen corner in pixels');
         settings.bind('offset', offsetRow, 'value', Gio.SettingsBindFlags.DEFAULT);
         positionGroup.add(offsetRow);
 
