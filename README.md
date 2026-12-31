@@ -33,7 +33,7 @@ PiP stays out of workspace previews and thumbnails.
 
 Both switches are on by default in **General** and apply to open windows.
 
-- **Round Browser PiP Corners** gives browser PiP windows a 12-pixel radius.
+- **Round Browser PiP Corners** gives browser PiP windows a 12-pixel radius on Wayland.
   Apps in **Automatic PiP** keep their own corners.
 - **Lock Aspect Ratio** keeps each PiP window in proportion as you resize it.
   Browser PiP uses its opening proportions. For an app such as Showtime,
@@ -57,9 +57,12 @@ changing the title to `Picture-in-Picture`.
 2. Shrink its window to **35% or less** of both the usable width and height of the monitor.
 3. Enlarge either dimension past **40%** to leave PiP. The gap prevents flicker as you resize.
 
-GNOME Video Player (Showtime) is selected by default. Change the limit from
-15% to 75%, or remove any app to stop managing its windows. Changes apply
-to open windows. Browser PiP works independently of the list.
+The list starts empty. You can set the limit from 15% to 75%, and remove an app
+to stop managing its windows. Changes apply to open windows.
+
+Browser PiP works independently of the list, in every language Chrome or Firefox
+has a name for it. Windows that a page opens with Document Picture-in-Picture look
+like any other browser window and aren't recognized.
 
 <p align="center"><img src="docs/automatic-pip.png" width="520" alt="Automatic PiP preferences with a 35% limit, Video Player and Test Player"></p>
 
@@ -94,8 +97,13 @@ dconf dump /org/gnome/shell/extensions/auto-pip-manager-never-focus/ | dconf loa
 gnome-extensions uninstall auto-pip-manager-never-focus@saint.local
 ```
 
-If you use plain scrolling, also delete the old `pip-early-scroll.conf` as shown
-below before you run the installer with `--plain-scroll`.
+If you use plain scrolling, delete its old files before you run the installer
+with `--plain-scroll`.
+
+```sh
+rm "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/org.gnome.Shell@user.service.d/pip-early-scroll.conf"
+rm -r "$HOME/.local/lib/auto-pip-manager-never-focus"
+```
 
 ## Optional plain scrolling on Wayland
 
@@ -106,7 +114,8 @@ override that loads it into GNOME Shell via `LD_PRELOAD`. The hook lets Shell
 handle scrolling over PiP before the app receives it. Log out and back in to
 load it. If you already set `LD_PRELOAD` for Shell, check your overrides first.
 
-To return to Super + scroll, remove the override and log out and back in.
+To return to Super + scroll, remove the override and log out and back in. Do this
+too if you uninstall the extension, which leaves these files in place.
 
 ```sh
 rm "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/org.gnome.Shell@user.service.d/pip-early-scroll.conf"

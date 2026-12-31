@@ -252,6 +252,21 @@ export default class TestManager extends Manager {
             await delay(400);
             assert(home.equal(player.get_frame_rect()), 'Growing back was undone');
         }
+        // The app grows back to its old shape, and then gets the one it asks for.
+        tell('square');
+        await delay(900);
+        const square = player.get_frame_rect();
+        for (let i = 0; i < 2; i++) {
+            tell('small');
+            await delay(700);
+            tell('normal');
+            await delay(1200);
+        }
+        const returned = player.get_frame_rect();
+        assert(Math.abs(returned.x - square.x) <= 2 && Math.abs(returned.y - square.y) <= 2,
+            `Moved from ${square.x},${square.y} to ${returned.x},${returned.y}`);
+        tell('shaped');
+        await delay(900);
         tell('small');
         await delay(900);
         assert(player.get_frame_rect().width === 240, `PiP has the wrong size ${player.get_frame_rect().width}×${player.get_frame_rect().height}, before ${home.width}×${home.height}`);
@@ -297,7 +312,17 @@ export default class TestManager extends Manager {
                 `${message} ${x},${y} ${width}×${height}`);
         };
 
-        await launch('Normal', 'org.example.PipTest');
+        const other = await launch('Normal', 'org.example.PipTest');
+        this._settings.set_strv('auto-pip-apps', ['org.example.PipTest.desktop']);
+        await delay(500);
+        assert(other.is_on_all_workspaces(), 'Small window did not become PiP');
+        await tile(other);
+        this._settings.set_int('auto-pip-size', 15);
+        await untile(other);
+        assert(!other.is_on_all_workspaces(), 'Too large for PiP but still on all workspaces');
+        this._settings.reset('auto-pip-size');
+        this._settings.reset('auto-pip-apps');
+
         const player = await launch('Player', 'org.example.PipVideo');
         const tell = name => Gio.DBusActionGroup.get(Gio.DBus.session, player.get_gtk_unique_bus_name(),
             player.get_gtk_window_object_path()).activate_action(name, null);
@@ -327,6 +352,13 @@ export default class TestManager extends Manager {
         checkRatio(player, 1);
         settings.reset('window-gap');
         settings.reset('maximize-with-gap');
+
+        tell('small');
+        await delay(700);
+        await tile(player);
+        tell('normal');
+        await delay(700);
+        assert(!player.is_on_all_workspaces(), 'Still on all workspaces after PiP ended in a tile');
         player.delete(global.get_current_time());
         console.log('PiP test passed player maximized with gaps');
 
@@ -469,10 +501,19 @@ export default class TestManager extends Manager {
         checkCorner(pip, 'bottom-right');
         assert(pip.is_above() && pip.is_on_all_workspaces(), 'Missing PiP attributes');
         assert(global.display.focus_window === other, 'Focus was not returned');
+        pip.focus(global.get_current_time());
+        await new Promise(resolve => GLib.idle_add_once(GLib.PRIORITY_DEFAULT, resolve));
+        assert(global.display.focus_window === other, 'PiP could receive a key press');
         console.log('PiP test passed opening, attributes and focus');
 
         const article = await launch('Picture-in-Picture API - Browser', 'org.example.PipArticle');
         assert(!article.is_above() && !article.is_on_all_workspaces(), 'A page about PiP was treated as PiP');
+        // Chrome in Polish
+        const translated = await launch('Obraz w\u00a0obrazie', 'org.example.PipPolish');
+        assert(translated.is_above(), 'PiP with a translated title was ignored');
+        translated.delete(global.get_current_time());
+        await until(() => !this._windows.has(translated), 'Translated PiP did not close');
+        await delay(400);
         article.delete(global.get_current_time());
         await until(() => global.display.focus_window === other, 'Focus did not return from the page');
         console.log('PiP test passed page about picture-in-picture');
@@ -759,6 +800,7 @@ export default class TestManager extends Manager {
         const video = GLib.getenv('PIP_TEST_VIDEO') ??
             '/usr/share/help/C/gnome-help/figures/display-dual-monitors.webm';
         if (GLib.find_program_in_path('showtime') && GLib.file_test(video, GLib.FileTest.IS_REGULAR)) {
+            this._settings.set_strv(appsKey, [showtimeApp]);
             // Let Showtime register its media controls before GStreamer starts
             // decoding. Opening a clip during registration can deadlock the player.
             this._showtime = Gio.Subprocess.new(['showtime'], Gio.SubprocessFlags.NONE);
@@ -823,6 +865,7 @@ export default class TestManager extends Manager {
             await until(() => !findPlayer(), 'Video player did not close');
             await new Promise(resolve => this._showtime.wait_async(null, resolve));
             this._showtime = null;
+            this._settings.reset(appsKey);
             console.log('PiP test passed real Showtime, playback, resizing and fullscreen');
         } else {
             console.log('PiP test skipped real Showtime (need showtime and PIP_TEST_VIDEO)');

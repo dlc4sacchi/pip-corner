@@ -16,6 +16,7 @@ start() {
     env "$@" > "$logs/$name" 2>&1 &
     jobs[$name]=$!
 }
+start install tests/install.sh
 start placement gjs -m tests/placement.js
 start pip PIP_TEST_PART=pip tests/headless.sh
 start player PIP_TEST_PART=player tests/headless.sh

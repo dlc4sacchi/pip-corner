@@ -3,7 +3,7 @@
   <schema id="org.gnome.shell.extensions.pip-corner"
           path="/org/gnome/shell/extensions/pip-corner/">
     <key name="auto-pip-apps" type="as">
-      <default>['org.gnome.Showtime.desktop']</default>
+      <default>[]</default>
       <summary>Apps that use PiP for small windows</summary>
       <description>Desktop file IDs of apps whose normal windows should become PiP when resized.</description>
     </key>

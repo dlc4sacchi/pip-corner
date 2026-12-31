@@ -1,6 +1,7 @@
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
 const uniforms = `
@@ -34,7 +35,8 @@ const RoundedCorners = Shell.GLSLEffect
     });
 
 export function syncCorners(window, state, enabled) {
-    if (!enabled) {
+    // Mutter draws a shadow around X11 windows, so the mask would miss their corners.
+    if (!enabled || window.get_client_type() !== Meta.WindowClientType.WAYLAND) {
         state.effect?.get_actor()?.remove_effect(state.effect);
         state.effect = null;
         return;

@@ -19,7 +19,14 @@ fi
 build=$(mktemp -d)
 pending=
 staged=
-trap 'rm -rf -- "$build" ${staged:+"$staged"} ${pending:+"$pending"}' EXIT
+cleanup() {
+    # If the swap didn't finish, put the old version back.
+    if [[ -n $staged && ! -e $dest && ! -L $dest ]]; then
+        mv -T -- "$staged.old" "$dest" 2>/dev/null || true
+    fi
+    rm -rf -- "$build" ${staged:+"$staged" "$staged.old"} ${pending:+"$pending"}
+}
+trap cleanup EXIT
 glib-compile-schemas --strict --targetdir="$build" schemas
 for po_file in po/*.po; do
     lang=$(basename "$po_file" .po)
@@ -44,14 +51,14 @@ mkdir -p "$(dirname "$dest")"
 staged=$(mktemp -d "$dest.XXXXXX")
 chmod 755 "$staged"
 install -d "$staged/schemas"
-install -m 644 metadata.json extension.js placement.js aspect.js corners.js prefs.js "$staged/"
+install -m 644 metadata.json extension.js placement.js aspect.js corners.js titles.js prefs.js "$staged/"
 install -m 644 schemas/*.xml "$build/gschemas.compiled" "$staged/schemas/"
 for mo in "$build"/*.mo; do
     lang=$(basename "$mo" .mo)
     install -Dm 644 "$mo" "$staged/locale/$lang/LC_MESSAGES/$uuid.mo"
 done
 if [[ -e $dest || -L $dest ]]; then
-    mv -T -- "$dest" "$build/previous"
+    mv -T -- "$dest" "$staged.old"
 fi
 mv -T -- "$staged" "$dest"
 

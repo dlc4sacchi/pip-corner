@@ -13,18 +13,14 @@ import {
 } from './aspect.js';
 import { syncCorners } from './corners.js';
 import { cornerPosition, fitsAutoPiP, nearestCorner, rotateCorner } from './placement.js';
+import { isPiPTitle } from './titles.js';
 
 const POINTER_BUTTONS = Clutter.ModifierType.BUTTON1_MASK |
     Clutter.ModifierType.BUTTON2_MASK | Clutter.ModifierType.BUTTON3_MASK |
     Clutter.ModifierType.BUTTON4_MASK | Clutter.ModifierType.BUTTON5_MASK;
 
-// Any page can be about picture-in-picture, so the title has to match completely.
-function hasPiPTitle(window) {
-    return /^(picture.?in.?picture|pinp)$/i.test(window.get_title() ?? '');
-}
-
 function isBrowserPiP(window) {
-    return hasPiPTitle(window) || [window.get_wm_class(), window.get_wm_class_instance()]
+    return isPiPTitle(window.get_title()) || [window.get_wm_class(), window.get_wm_class_instance()]
         .some(value => /picture.?in.?picture/i.test(value ?? ''));
 }
 
@@ -228,7 +224,7 @@ export default class PipCorner extends Extension {
             return;
 
         // A window can already be small when the screen is unlocked.
-        const tracked = { owner: new GObject.Object(), small: hasPiPTitle(window), home: null };
+        const tracked = { owner: new GObject.Object(), small: isPiPTitle(window.get_title()), home: null };
         this._tracked.set(window, tracked);
         tracked.follows = followApp(window, tracked, previous => {
             const state = this._windows.get(window);
@@ -287,7 +283,7 @@ export default class PipCorner extends Extension {
     }
 
     _titleChanged(window, tracked) {
-        const small = hasPiPTitle(window);
+        const small = isPiPTitle(window.get_title());
         if (small === tracked.small)
             return;
 
@@ -301,9 +297,14 @@ export default class PipCorner extends Extension {
         // Moving a window while its app changes the size can bring the old size back.
         this._stopWaiting(tracked);
         const resized = () => {
+            const { home, waitId } = tracked;
             this._stopWaiting(tracked);
-            if (!small && tracked.home)
-                window.move_frame(true, tracked.home.x, tracked.home.y);
+            if (!small && home && normalSize(window)) {
+                // Around the same middle, like a new shape, unless the app is yet to resize it.
+                const { width, height } = waitId ? window.get_frame_rect() : home;
+                window.move_frame(true, home.x + Math.round((home.width - width) / 2),
+                    home.y + Math.round((home.height - height) / 2));
+            }
             this._watchWindow(window, false);
             // The app may have changed its shape in the meantime.
             this._queueShape(window, tracked, 300);
@@ -412,6 +413,9 @@ export default class PipCorner extends Extension {
                 clearOverviewClone(state);
             }
         }
+        // It stayed on all workspaces while it was tiled.
+        if (!active && state.madeSticky)
+            this._syncAttributes(window, state);
         if (!state.auto)
             syncCorners(window, state, active && this._settings.get_boolean('rounded-corners'));
         if (active)
@@ -431,8 +435,8 @@ export default class PipCorner extends Extension {
         if (sticky && !window.is_on_all_workspaces()) {
             state.madeSticky = true;
             window.stick();
-        } else if (!sticky && state.madeSticky && !isTiled(window)) {
-            // Tiling Assistant would let go of the window.
+        } else if (!sticky && state.madeSticky && !(isTiled(window) && this._windows.has(window))) {
+            // Tiling Assistant would let go of the window, so wait while we still manage it.
             state.madeSticky = false;
             window.unstick();
         }
@@ -447,10 +451,11 @@ export default class PipCorner extends Extension {
         clearOverviewClone(state);
         setAspectLock(window, state, false);
         syncCorners(window, state, false);
-        if (restore && state.active) {
+        if (restore) {
+            const { active } = state;
             state.active = false;
             this._syncAttributes(window, state);
-            if (this._settings.get_boolean('do-not-show-on-overview'))
+            if (active && this._settings.get_boolean('do-not-show-on-overview'))
                 this._refreshOverview(window, false);
         }
     }
@@ -598,11 +603,10 @@ export default class PipCorner extends Extension {
             !this._windows.get(global.display.focus_window)?.active)
             return;
 
-        // Coalesce focus notifications and restore before the next paint.
-        this._focusRestoreId = global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+        // Mutter is still changing the focus. Return it before the next key press is handled.
+        this._focusRestoreId = GLib.idle_add_once(GLib.PRIORITY_HIGH, () => {
             this._focusRestoreId = 0;
             this._restoreFocus();
-            return GLib.SOURCE_REMOVE;
         });
     }
 
@@ -723,7 +727,7 @@ export default class PipCorner extends Extension {
         this._overviewAdjustment = null;
         Main.overview.disconnectObject(this._signals);
         if (this._focusRestoreId)
-            global.compositor.get_laters().remove(this._focusRestoreId);
+            GLib.Source.remove(this._focusRestoreId);
         if (this._focusRetryId)
             GLib.Source.remove(this._focusRetryId);
         for (const source of [global, global.display, global.stage, global.workspace_manager,
