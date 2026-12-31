@@ -125,12 +125,5 @@ app.connect('activate', () => {
     layout.content = box;
     main.content = layout;
     main.present();
-    if (GLib.getenv('PIP_PLAYGROUND_CHECK') === '1') {
-        GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 500, () => {
-            open.emit('clicked');
-            const player = app.get_windows().find(w => w !== main);
-            GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 1000, () => player?.close());
-        });
-    }
 });
 app.run([]);

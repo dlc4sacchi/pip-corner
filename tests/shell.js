@@ -102,6 +102,15 @@ async function playbackPosition() {
     return result.deepUnpack()[0].deepUnpack();
 }
 
+function createInput() {
+    const seat = global.stage.get_context().get_backend().get_default_seat();
+    return {
+        pointer: seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE),
+        keyboard: seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE),
+        now: GLib.get_monotonic_time,
+    };
+}
+
 // Exercise the real Wayland client-side edge handles in a disposable profile.
 async function checkChrome(manager) {
     const home = GLib.get_home_dir();
@@ -120,9 +129,7 @@ async function checkChrome(manager) {
         '--disable-sync', '--ozone-platform=wayland', '--disable-gpu', '--password-store=basic',
         '--start-maximized', GLib.filename_to_uri(home + '/test.html', null)], Gio.SubprocessFlags.NONE);
     try {
-        const seat = global.stage.get_context().get_backend().get_default_seat();
-        const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
-        const now = GLib.get_monotonic_time;
+        const { pointer, now } = manager._input;
         const button = state => pointer.notify_button(now(), 1, state);
         await until(() => global.display.focus_window?.get_title()?.startsWith('Playing'),
             'Chrome did not start playback');
@@ -183,7 +190,7 @@ async function checkChrome(manager) {
 export default class TestManager extends Manager {
     enable() {
         super.enable();
-        GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 1500, async () => {
+        GLib.idle_add_once(GLib.PRIORITY_DEFAULT, async () => {
             try {
                 await this.runTests();
                 GLib.file_set_contents(GLib.get_home_dir() + '/result', 'PASS');
@@ -195,47 +202,54 @@ export default class TestManager extends Manager {
         });
     }
 
+    // Super + middle button starts a real Mutter resize, even on an undecorated client.
+    // Returns every committed size, including mid-grab.
+    async resizeDrag(window, edge, dx, dy) {
+        const { pointer, keyboard, now } = this._input;
+        const button = Meta.prefs_get_mouse_button_resize();
+        const start = window.get_frame_rect();
+        const topLeft = edge === 'top-left';
+        const x = start.x + (topLeft ? 15 : edge === 'bottom' ? start.width / 2 : start.width - 15);
+        const y = start.y + (topLeft ? 15 : edge === 'right' ? start.height / 2 : start.height - 15);
+        pointer.notify_absolute_motion(now(), x, y);
+        keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
+        await delay(90);
+        pointer.notify_button(now(), button, Clutter.ButtonState.PRESSED);
+        await delay(90);
+        const sizes = [];
+        const id = window.connect('size-changed', () => {
+            const { width, height } = window.get_frame_rect();
+            sizes.push([width, height]);
+        });
+        for (let i = 1; i <= 8; i++) {
+            pointer.notify_absolute_motion(now(), x + dx * i / 8, y + dy * i / 8);
+            await delay(40);
+        }
+        assert(this._grabbedWindow === window, 'Resize grab did not start');
+        pointer.notify_button(now(), button, Clutter.ButtonState.RELEASED);
+        keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
+        await delay(500);
+        window.disconnect(id);
+        assert(sizes.length >= 3, 'Too few resize steps');
+        return sizes;
+    }
+
     // An app that asks for a shape, and turns its open window into picture-in-picture
-    async checkPlayer(pointer, keyboard, now) {
+    async checkPlayer() {
         const player = await launch('Player', 'org.example.PipVideo');
         const tell = name => Gio.DBusActionGroup.get(Gio.DBus.session, player.get_gtk_unique_bus_name(),
             player.get_gtk_window_object_path()).activate_action(name, null);
-        const resize = async (dx, dy) => {
-            const frame = player.get_frame_rect();
-            const x = frame.x + frame.width - 15;
-            const y = frame.y + frame.height / 2;
-            pointer.notify_absolute_motion(now(), x, y);
-            keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
-            await delay(90);
-            pointer.notify_button(now(), Meta.prefs_get_mouse_button_resize(), Clutter.ButtonState.PRESSED);
-            await delay(90);
-            const sizes = [];
-            const id = player.connect('size-changed', () => {
-                const { width, height } = player.get_frame_rect();
-                sizes.push([width, height]);
-            });
-            for (let i = 1; i <= 8; i++) {
-                pointer.notify_absolute_motion(now(), x + dx * i / 8, y + dy * i / 8);
-                await delay(40);
-            }
-            pointer.notify_button(now(), Meta.prefs_get_mouse_button_resize(), Clutter.ButtonState.RELEASED);
-            keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
-            await delay(400);
-            player.disconnect(id);
-            assert(sizes.length >= 3, 'Too few resize steps for a normal window');
-            return sizes;
-        };
         player.move_frame(true, 300, 250);
         await delay(300);
         assert(!player.is_above(), 'A normal window was treated as PiP');
         if (Meta.ExternalConstraintInfo?.prototype.set_rect) {
-            const sizes = await resize(96, 0);
+            const sizes = await this.resizeDrag(player, 'right', 96, 0);
             assert(sizes.every(([w, h]) => Math.abs(h - w * 9 / 16) <= 0.6),
                 'Requested shape was lost ' + JSON.stringify(sizes));
             tell('free');
             await delay(200);
             const { height } = player.get_frame_rect();
-            await resize(64, 0);
+            await this.resizeDrag(player, 'right', 64, 0);
             assert(player.get_frame_rect().height === height, 'Shape kept without a request');
             tell('shaped');
             await delay(200);
@@ -252,7 +266,19 @@ export default class TestManager extends Manager {
             await delay(400);
             assert(home.equal(player.get_frame_rect()), 'Growing back was undone');
         }
-        // The app grows back to its old shape, and then gets the one it asks for.
+        // The app asks for 320×180 again, but the window was larger.
+        tell('free');
+        await delay(200);
+        player.move_resize_frame(true, home.x, home.y, 400, 225);
+        await delay(300);
+        const larger = player.get_frame_rect();
+        tell('small');
+        await delay(700);
+        tell('normal');
+        await delay(700);
+        assert(larger.equal(player.get_frame_rect()), 'Did not get its size back');
+        tell('shaped');
+        await delay(500);
         tell('square');
         await delay(900);
         const square = player.get_frame_rect();
@@ -376,10 +402,7 @@ export default class TestManager extends Manager {
         assert(pip.is_on_all_workspaces() && pip.is_above(), 'PiP not pinned after untiling');
         console.log('PiP test passed PiP tiled and untiled');
 
-        const seat = global.stage.get_context().get_backend().get_default_seat();
-        const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
-        const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
-        const now = GLib.get_monotonic_time;
+        const { pointer, keyboard, now } = this._input;
         const frame = pip.get_frame_rect();
         const x = frame.x + 100;
         const y = frame.y + 80;
@@ -473,17 +496,16 @@ export default class TestManager extends Manager {
         await delay(500);
         Main.overview.hide();
         await until(() => !Main.overview.visible && !Main.modalCount, 'Shell still modal');
+        this._input = createInput();
         if (GLib.getenv('PIP_TEST_CHROME') === '1')
             return checkChrome(this);
         const part = GLib.getenv('PIP_TEST_PART');
         if (part === 'tiling')
             return this.checkTiling();
         if (part === 'player') {
-            const seat = global.stage.get_context().get_backend().get_default_seat();
             await launch('Normal', 'org.example.PipTest');
             this._settings.set_string('corner', 'top-left');
-            return this.checkPlayer(seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE),
-                seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE), GLib.get_monotonic_time);
+            return this.checkPlayer();
         }
         const other = await launch('Normal', 'org.example.PipTest');
         const opening = [];
@@ -527,9 +549,7 @@ export default class TestManager extends Manager {
         await checkCorners(pip, true);
         console.log('PiP test passed painted corners and live toggle');
 
-        const seat = global.stage.get_context().get_backend().get_default_seat();
-        const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
-        const now = GLib.get_monotonic_time;
+        const { pointer, keyboard, now } = this._input;
         pointer.notify_absolute_motion(now(), 640, 400);
         await delay(250);
         Main.overview.hide();
@@ -550,7 +570,6 @@ export default class TestManager extends Manager {
         await until(() => global.display.focus_window === other, 'Focus stuck after plain click');
         console.log('PiP test passed held press and focus return without a grab');
 
-        const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         if (modified) {
             keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
             await delay(80);
@@ -634,37 +653,12 @@ export default class TestManager extends Manager {
         assert(global.display.focus_window === other, 'Focus was not returned after drag');
         console.log('PiP test passed drag snap and focus');
 
-        // Super + middle button initiates a real Mutter resize, even on an
-        // undecorated client. Inspect every committed size, including mid-grab.
         for (const edge of ['right', 'bottom', 'corner', 'top-left']) {
-            const reverse = edge === 'top-left';
-            const start = pip.get_frame_rect();
-            const x = start.x + (reverse ? 15 : edge === 'bottom' ? start.width / 2 : start.width - 15);
-            const y = start.y + (reverse ? 15 : edge === 'right' ? start.height / 2 : start.height - 15);
-            pointer.notify_absolute_motion(now(), x, y);
-            keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
-            await delay(90);
-            pointer.notify_button(now(), Meta.prefs_get_mouse_button_resize(), Clutter.ButtonState.PRESSED);
-            await delay(90);
-            const sizes = [];
-            const id = pip.connect('size-changed', () => {
-                const { width, height } = pip.get_frame_rect();
-                sizes.push([width, height]);
-            });
-            for (let i = 1; i <= 8; i++) {
-                pointer.notify_absolute_motion(now(), x + 12 * i, y + 3 * i);
-                await delay(40);
-            }
-            assert(this._grabbedWindow === pip, 'Resize grab did not start');
-            pointer.notify_button(now(), Meta.prefs_get_mouse_button_resize(), Clutter.ButtonState.RELEASED);
-            keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
-            await delay(500);
-            pip.disconnect(id);
+            const sizes = await this.resizeDrag(pip, edge, 96, 24);
             console.log('PiP test resize', edge, JSON.stringify(sizes));
-            assert(sizes.length >= 3, 'Too few resize steps');
             if (Meta.ExternalConstraintInfo?.prototype.set_rect) {
                 assert(sizes.every(([w, h], i) => Math.abs(h - w * 9 / 16) <= 0.6 &&
-                    (i === 0 || (w - sizes[i - 1][0]) * (reverse ? -1 : 1) >= 0)),
+                    (i === 0 || (w - sizes[i - 1][0]) * (edge === 'top-left' ? -1 : 1) >= 0)),
                 'Ratio drift or reversal during drag');
             }
             checkRatio(pip, 16 / 9);
@@ -672,7 +666,7 @@ export default class TestManager extends Manager {
             await checkCorners(pip, true);
         }
         if (part !== 'pip')
-            await this.checkPlayer(pointer, keyboard, now);
+            await this.checkPlayer();
         this._settings.set_boolean('lock-aspect-ratio', false);
         pip.move_resize_frame(true, 20, 52, 330, 250);
         await delay(350);
@@ -717,7 +711,7 @@ export default class TestManager extends Manager {
         assert(hasPreview(Main.layoutManager.overviewGroup), 'Preview not restored');
         await delay(350);
         Main.overview.hide();
-        await delay(600);
+        await until(() => !Main.overview.visible, 'Overview remained open');
         console.log('PiP test passed Overview updates');
 
         this._settings.set_boolean('do-not-show-on-overview', true);

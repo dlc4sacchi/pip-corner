@@ -293,14 +293,11 @@ export default class PipCorner extends Extension {
         // Moving a window while its app changes the size can bring the old size back.
         this._stopWaiting(window, tracked);
         const resized = () => {
-            const { home, waitId } = tracked;
+            const { home } = tracked;
             this._stopWaiting(window, tracked);
-            if (!small && home && normalSize(window)) {
-                // Around the same middle, like a new shape, unless the app is yet to resize it.
-                const { width, height } = waitId ? window.get_frame_rect() : home;
-                window.move_frame(true, home.x + Math.round((home.width - width) / 2),
-                    home.y + Math.round((home.height - height) / 2));
-            }
+            // Also give back the size. Growing apps can pass through a smaller one first.
+            if (!small && home && normalSize(window))
+                window.move_resize_frame(true, home.x, home.y, home.width, home.height);
             this._watchWindow(window, false);
             // The app may have changed its shape in the meantime.
             this._queueShape(window, tracked, 300);
