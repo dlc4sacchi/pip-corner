@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run every test at once. Each one has its own GNOME Shell, home and D-Bus session.
+# Run every test, two at a time to spare memory. Set PIP_TEST_JOBS to change that.
+# Each one has its own GNOME Shell, home and D-Bus session.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -9,6 +10,9 @@ declare -A jobs
 start() {
     local name=$1
     shift
+    while (( $(jobs -rp | wc -l) >= ${PIP_TEST_JOBS:-2} )); do
+        wait -n || true
+    done
     env "$@" > "$logs/$name" 2>&1 &
     jobs[$name]=$!
 }

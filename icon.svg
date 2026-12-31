@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Picture frame -->
+  <rect x="8" y="22" width="104" height="86" rx="8" fill="#c0bfbc"/>
+  <rect x="8" y="18" width="104" height="86" rx="8" fill="#deddda"/>
+  <rect x="16" y="26" width="88" height="70" rx="2" fill="#4b2766"/>
+  <path d="M16 30h88v64a2 2 0 0 1-2 2H18a2 2 0 0 1-2-2z" fill="#613583"/>
+  <!-- Video card -->
+  <rect x="60" y="74" width="60" height="42" rx="8" fill="#c64600"/>
+  <rect x="60" y="70" width="60" height="42" rx="8" fill="#ff7800"/>
+  <path d="M84 83v16l14-8z" fill="#fff" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
+</svg>

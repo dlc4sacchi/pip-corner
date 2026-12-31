@@ -1,15 +1,15 @@
 {
   "description": "Slide picture-in-picture windows between corners with the scroll wheel, snap after dragging, and keep keyboard focus in your other apps.",
   "follows-title": true,
-  "gettext-domain": "auto-pip-manager-never-focus@saint.local",
-  "name": "Auto PiP Manager (Never Focus fork)",
-  "settings-schema": "org.gnome.shell.extensions.auto-pip-manager-never-focus",
+  "gettext-domain": "pip-corner@dlc4sacchi.github.io",
+  "name": "PiP Corner",
+  "settings-schema": "org.gnome.shell.extensions.pip-corner",
   "shell-version": [
     "49",
     "50",
     "51"
   ],
-  "url": "https://github.com/dlc4sacchi/auto-pip-manager-never-focus",
-  "uuid": "auto-pip-manager-never-focus@saint.local",
+  "url": "https://github.com/dlc4sacchi/pip-corner",
+  "uuid": "pip-corner@dlc4sacchi.github.io",
   "version": 1
 }

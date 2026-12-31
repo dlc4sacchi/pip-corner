@@ -2,9 +2,9 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
-uuid=auto-pip-manager-never-focus@saint.local
+uuid=pip-corner@dlc4sacchi.github.io
 dest="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid"
-hook_dir="$HOME/.local/lib/auto-pip-manager-never-focus"
+hook_dir="$HOME/.local/lib/pip-corner"
 drop_in="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/org.gnome.Shell@user.service.d/pip-early-scroll.conf"
 
 if (( $# > 1 )) || [[ $# == 1 && $1 != --plain-scroll ]]; then
@@ -29,7 +29,7 @@ if [[ ${1:-} == --plain-scroll ]]; then
     "${CC:-cc}" -O2 -shared -fPIC early-scroll.c -ldl -o "$build/early-scroll.so"
     cat > "$build/hook.conf" <<'CONF'
 [Service]
-Environment=LD_PRELOAD=%h/.local/lib/auto-pip-manager-never-focus/early-scroll.so
+Environment=LD_PRELOAD=%h/.local/lib/pip-corner/early-scroll.so
 CONF
     if [[ -e $drop_in ]] && ! cmp -s "$build/hook.conf" "$drop_in"; then
         echo "Existing custom GNOME Shell configuration at $drop_in. Leaving it unchanged." >&2
@@ -39,7 +39,7 @@ fi
 
 install -d "$dest/schemas"
 if [[ ! $dest -ef . ]]; then
-    install -m 644 metadata.json extension.js placement.js aspect.js corners.js prefs.js icon.png "$dest/"
+    install -m 644 metadata.json extension.js placement.js aspect.js corners.js prefs.js "$dest/"
     install -m 644 schemas/*.xml "$dest/schemas/"
 fi
 install -m 644 "$build/gschemas.compiled" "$dest/schemas/"

@@ -14,7 +14,7 @@ export XDG_CONFIG_HOME="$root/config" XDG_CACHE_HOME="$root/cache"
 export GSETTINGS_BACKEND=keyfile GTK_A11Y=none WAYLAND_DISPLAY="$host_display"
 unset DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS SESSION_MANAGER
 mkdir -m 700 "$XDG_RUNTIME_DIR"
-uuid=auto-pip-manager-never-focus@saint.local
+uuid=pip-corner@dlc4sacchi.github.io
 ./install.sh > /dev/null
 dest="$XDG_DATA_HOME/gnome-shell/extensions/$uuid"
 cp tests/playground.js "$root/"

@@ -60,4 +60,17 @@ for (const ratio of [landscape, 9 / 16, 1, 4 / 3]) {
         }
     }
 }
+// Rounding stays within the limits, and a size that fits is left alone.
+for (const ratio of [0.4, 9 / 16, 1, landscape, 2.39, 4]) {
+    for (const axis of ['height', 'width', 'corner', null]) {
+        for (let i = 0; i < 700; i += 7) {
+            const low = { width: 90 + i % 11, height: 60 + i % 7 };
+            const high = { width: 512 + i % 13, height: 307 + i % 5 };
+            const size = aspectSize({ width: i, height: i }, ratio, axis, low, high, true);
+            equal(size.width >= low.width && size.height >= low.height &&
+                size.width <= high.width && size.height <= high.height, true);
+        }
+    }
+}
+equal(aspectSize({ width: 0, height: 0 }, 0.4, 'width', { width: 0, height: 0 }, area).width, 1);
 console.log('Aspect ratio tests passed');

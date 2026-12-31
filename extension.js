@@ -31,6 +31,11 @@ function isMove(op) {
         op === Meta.GrabOp.KEYBOARD_MOVING;
 }
 
+// Tiling Assistant and Tiling Shell mark the windows they place.
+function isTiled(window) {
+    return Boolean(window.isTiled || window.assignedTile);
+}
+
 function containsPoint(rect, x, y) {
     return x >= rect.x && x < rect.x + rect.width &&
         y >= rect.y && y < rect.y + rect.height;
@@ -158,7 +163,7 @@ function resizeWindow(window, state, target) {
     move();
 }
 
-export default class AutoPiPManager extends Extension {
+export default class PipCorner extends Extension {
     enable() {
         this._settings = this.getSettings();
         this._windows = new Map();
@@ -183,8 +188,7 @@ export default class AutoPiPManager extends Extension {
                 const state = this._windows.get(window);
                 const tracked = this._tracked.get(window);
                 if (tracked) {
-                    // Tiling extensions mark the windows they place.
-                    tracked.resizing = !isMove(op) && !window.isTiled;
+                    tracked.resizing = !isMove(op) && !isTiled(window);
                     tracked.stopResize?.();
                 }
                 if (state) {
@@ -270,7 +274,7 @@ export default class AutoPiPManager extends Extension {
             tracked.shapeId = 0;
             tracked.shapeLater = this._grabbedWindow === window;
             if (!tracked.ratio || tracked.small || tracked.waitId || tracked.shapeLater ||
-                this._windows.get(window)?.active || window.isTiled ||
+                this._windows.get(window)?.active || isTiled(window) ||
                 !normalSize(window) || !window.allows_resize())
                 return;
             const target = shapedFrame(window, tracked.ratio);
@@ -287,7 +291,7 @@ export default class AutoPiPManager extends Extension {
         tracked.small = small;
         tracked.stopResize?.();
         if (small)
-            tracked.home = window.get_frame_rect();
+            tracked.home = normalSize(window) ? window.get_frame_rect() : null;
         if (this._windows.has(window))
             this._unwatchWindow(window, true);
 

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
-  <schema id="org.gnome.shell.extensions.auto-pip-manager-never-focus"
-          path="/org/gnome/shell/extensions/auto-pip-manager-never-focus/">
+  <schema id="org.gnome.shell.extensions.pip-corner"
+          path="/org/gnome/shell/extensions/pip-corner/">
     <key name="auto-pip-apps" type="as">
       <default>['org.gnome.Showtime.desktop']</default>
       <summary>Apps that use PiP for small windows</summary>

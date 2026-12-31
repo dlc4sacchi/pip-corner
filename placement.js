@@ -40,7 +40,7 @@ export function fitsAutoPiP(area, frame, active, percent) {
 // An edge drag drives just one dimension. For a corner, project the pointer
 // onto the ratio line so crossing the diagonal never switches the driving axis.
 export function aspectSize(frame, ratio, axis, min, max, centered = false) {
-    const low = Math.max(1, min.height, min.width / ratio);
+    const low = Math.max(1, min.height, Math.max(1, min.width) / ratio);
     const high = Math.min(max.height, max.width / ratio);
     if (low > high)
         return null;
@@ -65,10 +65,13 @@ export function aspectSize(frame, ratio, axis, min, max, centered = false) {
     // Round one dimension first. Rounding both independently can give
     // different answers when Mutter validates the same proposal again.
     const roundWidthFirst = centered && axis !== 'corner' ? axis === 'height' : ratio >= 1;
+    // Rounding must not step over a limit. The margin absorbs floating-point noise.
+    const round = (value, scale) => Math.min(Math.floor(high * scale + 1e-6),
+        Math.max(Math.ceil(low * scale - 1e-6), Math.round(value * scale)));
     if (roundWidthFirst) {
-        const width = Math.round(height * ratio);
+        const width = round(height, ratio);
         return { width, height: Math.round(width / ratio) };
     }
-    height = Math.round(height);
+    height = round(height, 1);
     return { width: Math.round(height * ratio), height };
 }

@@ -1,14 +1,14 @@
-# Russian translation for Auto PiP Manager
+# Russian translation for PiP Corner
 # Copyright (C) 2026
 msgid ""
 msgstr ""
-"Project-Id-Version: auto-pip-manager-never-focus@saint.local\n"
+"Project-Id-Version: pip-corner@dlc4sacchi.github.io\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Language: ru\n"
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
-msgid "Behaviour"
+msgid "Behavior"
 msgstr "Поведение"
 
 msgid "Always on Top"
@@ -29,7 +29,7 @@ msgstr "Не держать PiP в фокусе"
 msgid "Return keyboard focus to another window after PiP takes it"
 msgstr "Возвращать фокус клавиатуры другому окну после переключения на PiP"
 
-msgid "Do Not Show on Overview"
+msgid "Do Not Show in Overview"
 msgstr "Не показывать в обзоре"
 
 msgid "Keep PiP out of workspace previews and thumbnails"
@@ -42,16 +42,16 @@ msgid "Corner"
 msgstr "Угол экрана"
 
 msgid "Top Left"
-msgstr "Слева-Вверху"
+msgstr "Верхний левый"
 
 msgid "Top Right"
-msgstr "Справа-Вверху"
+msgstr "Верхний правый"
 
 msgid "Bottom Right"
-msgstr "Справа-Снизу"
+msgstr "Нижний правый"
 
 msgid "Bottom Left"
-msgstr "Слева-Снизу"
+msgstr "Нижний левый"
 
 msgid "Offset"
 msgstr "Отступ"
@@ -91,6 +91,9 @@ msgstr "Установленные приложения"
 
 msgid "All installed apps have been added."
 msgstr "Все установленные приложения уже добавлены."
+
+msgid "Not installed"
+msgstr "Не установлено"
 
 msgid "Remove App"
 msgstr "Удалить приложение"

@@ -4,13 +4,22 @@ cd "$(dirname "$0")/.."
 
 # Isolate the bus, Wayland socket, extensions and settings from the desktop.
 root=$(mktemp -d)
-trap 'rm -rf "$root"' EXIT
+# The document portal and GVfs mount themselves in the runtime folder.
+cleanup() {
+    for mount in doc gvfs; do
+        fusermount3 -uqz "$root/run/$mount" || true
+    done
+    rm -rf "$root"
+}
+trap cleanup EXIT
 export HOME="$root" XDG_RUNTIME_DIR="$root/run" XDG_DATA_HOME="$root/data"
 export XDG_CONFIG_HOME="$root/config" XDG_CACHE_HOME="$root/cache"
 export GTK_A11Y=none GSETTINGS_BACKEND=keyfile WAYLAND_DISPLAY=pip-test LIBGL_ALWAYS_SOFTWARE=1
+# A Shell that is still closing would write its cache back after the cleanup.
+export MESA_SHADER_CACHE_DISABLE=true
 unset DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS SESSION_MANAGER
 mkdir -m 700 "$XDG_RUNTIME_DIR"
-uuid=auto-pip-manager-never-focus@saint.local
+uuid=pip-corner@dlc4sacchi.github.io
 ./install.sh > /dev/null
 dest="$XDG_DATA_HOME/gnome-shell/extensions/$uuid"
 mv "$dest/extension.js" "$dest/manager.js"

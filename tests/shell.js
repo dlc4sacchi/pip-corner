@@ -237,6 +237,11 @@ export default class TestManager extends Manager {
             const { height } = player.get_frame_rect();
             await resize(64, 0);
             assert(player.get_frame_rect().height === height, 'Shape kept without a request');
+            for (const name of ['sliver', 'invalid']) {
+                tell(name);
+                await delay(400);
+                assert(player.get_frame_rect().height === height, 'Window took on an unusable shape');
+            }
             tell('shaped');
             await delay(200);
         }
@@ -310,14 +315,16 @@ export default class TestManager extends Manager {
         assert(actor.scale_x === 1, 'Interrupted animation left something behind');
 
         // Others decide the size of tiled and maximized windows
-        player.isTiled = true;
-        const tiled = player.get_frame_rect();
-        tell('square');
-        await delay(600);
-        assert(tiled.equal(player.get_frame_rect()), 'Tiled window was resized');
-        player.isTiled = false;
-        tell('shaped');
-        await delay(600);
+        for (const mark of ['isTiled', 'assignedTile']) {
+            player[mark] = true;
+            const tiled = player.get_frame_rect();
+            tell('square');
+            await delay(600);
+            assert(tiled.equal(player.get_frame_rect()), 'Tiled window was resized ' + mark);
+            player[mark] = undefined;
+            tell('shaped');
+            await delay(600);
+        }
         player.maximize();
         await delay(500);
         tell('square');
@@ -542,7 +549,7 @@ export default class TestManager extends Manager {
         assert(pip.get_frame_rect().width === 400, 'Width-only resize ignored');
         pip.make_fullscreen();
         await delay(550);
-        assert(pip.is_fullscreen() && !pip.get_compositor_private().get_effect('auto-pip-rounded-corners'),
+        assert(pip.is_fullscreen() && !pip.get_compositor_private().get_effect('pip-corner-rounded'),
             'Browser mask still applied in fullscreen');
         pip.unmake_fullscreen();
         await delay(700);
@@ -634,7 +641,7 @@ export default class TestManager extends Manager {
         await delay(500);
         assert(other.is_above(), 'Hysteresis failed');
         checkRatio(other, 16 / 9);
-        assert(!other.get_compositor_private().get_effect('auto-pip-rounded-corners'),
+        assert(!other.get_compositor_private().get_effect('pip-corner-rounded'),
             'Selected application received browser corner mask');
         other.move_resize_frame(true, 100, 100, 640, 450);
         await delay(500);
@@ -681,7 +688,7 @@ export default class TestManager extends Manager {
                 natural.x, natural.y, 380, 220), 'top-right', 45);
             assert(player.is_above() && player.is_on_all_workspaces(), 'Video did not enter PiP');
             checkRatio(player, ratio);
-            assert(!player.get_compositor_private().get_effect('auto-pip-rounded-corners'),
+            assert(!player.get_compositor_private().get_effect('pip-corner-rounded'),
                 'Showtime received a second corner mask');
             this._settings.set_boolean('do-not-show-on-overview', true);
             if (modified)
@@ -728,7 +735,7 @@ export default class TestManager extends Manager {
         this._settings.set_string('corner', 'bottom-left');
         await delay(90);
         super.disable();
-        assert(!actor.get_effect('auto-pip-rounded-corners'), 'Corner mask leaked on disable');
+        assert(!actor.get_effect('pip-corner-rounded'), 'Corner mask leaked on disable');
         const stopped = pip.get_frame_rect();
         await delay(450);
         assert(pip.get_frame_rect().x === stopped.x && pip.get_frame_rect().y === stopped.y,
@@ -746,7 +753,7 @@ export default class TestManager extends Manager {
 
         this.openPreferences();
         await until(() => global.get_window_actors().some(actor =>
-            actor.get_meta_window().get_title()?.includes('Auto PiP')), 'Preferences did not open');
+            actor.get_meta_window().get_title() === this.metadata.name), 'Preferences did not open');
         await delay(500);
         await until(() => GLib.file_test(GLib.get_home_dir() + '/prefs-ok', GLib.FileTest.EXISTS),
             'Preferences picker test failed');

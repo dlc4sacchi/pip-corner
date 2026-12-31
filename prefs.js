@@ -5,10 +5,10 @@ import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 import { CORNERS } from './placement.js';
 
-function appRow(app, id) {
+function appRow(app, id, _) {
     const row = new Adw.ActionRow({
-        title: app?.get_display_name() ?? id,
-        subtitle: app ? id.replace(/\.desktop$/, '') : '',
+        title: app?.get_display_name() ?? id.replace(/\.desktop$/, ''),
+        subtitle: app ? id.replace(/\.desktop$/, '') : _('Not installed'),
         use_markup: false,
     });
     row.add_prefix(new Gtk.Image({
@@ -28,11 +28,13 @@ function chooseApp(window, settings, _) {
     const apps = Gio.AppInfo.get_all()
         .filter(app => app.should_show() && app.get_id() && !selected.has(app.get_id()))
         .sort((a, b) => a.get_display_name().localeCompare(b.get_display_name()));
-    if (!apps.length)
+    if (!apps.length) {
+        dialog.search_enabled = false;
         group.description = _('All installed apps have been added.');
+    }
     for (const app of apps) {
         const id = app.get_id();
-        const row = appRow(app, id);
+        const row = appRow(app, id, _);
         row.activatable = true;
         row.add_suffix(new Gtk.Image({ icon_name: 'list-add-symbolic' }));
         row.connect('activated', () => {
@@ -81,7 +83,7 @@ function addAutoPiPPage(window, settings, _) {
         for (const id of selected) {
             if (rows.has(id))
                 continue;
-            const row = appRow(GioUnix.DesktopAppInfo.new(id), id);
+            const row = appRow(GioUnix.DesktopAppInfo.new(id), id, _);
             const remove = new Gtk.Button({
                 icon_name: 'user-trash-symbolic', tooltip_text: _('Remove App'),
                 valign: Gtk.Align.CENTER, css_classes: ['flat'],
@@ -105,7 +107,7 @@ function addAutoPiPPage(window, settings, _) {
     window.add(page);
 }
 
-export default class AutoPiPPreferences extends ExtensionPreferences {
+export default class PipCornerPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const _ = this.gettext.bind(this);
         const settings = this.getSettings();
@@ -113,23 +115,14 @@ export default class AutoPiPPreferences extends ExtensionPreferences {
         const page = new Adw.PreferencesPage({
             title: _('General'), icon_name: 'preferences-system-symbolic',
         });
-        const iconFile = this.dir.get_child('icon.png');
-        if (iconFile.query_exists(null)) {
-            const icon = Gtk.Image.new_from_file(iconFile.get_path());
-            icon.pixel_size = 72;
-            const branding = new Adw.PreferencesGroup();
-            branding.add(icon);
-            page.add(branding);
-        }
-
-        // — Behaviour group —
-        const behaviourGroup = new Adw.PreferencesGroup({ title: _('Behaviour') });
-        page.add(behaviourGroup);
+        // — Behavior group —
+        const behaviorGroup = new Adw.PreferencesGroup({ title: _('Behavior') });
+        page.add(behaviorGroup);
 
         const addSwitch = (key, title, subtitle) => {
             const row = new Adw.SwitchRow({ title, subtitle });
             settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
-            behaviourGroup.add(row);
+            behaviorGroup.add(row);
         };
         addSwitch('rounded-corners', _('Round Browser PiP Corners'),
             _('Keep the original corners of apps selected for Automatic PiP'));
@@ -141,7 +134,7 @@ export default class AutoPiPPreferences extends ExtensionPreferences {
             _('Show PiP window on every workspace'));
         addSwitch('never-in-focus', _('Never in Focus'),
             _('Return keyboard focus to another window after PiP takes it'));
-        addSwitch('do-not-show-on-overview', _('Do Not Show on Overview'),
+        addSwitch('do-not-show-on-overview', _('Do Not Show in Overview'),
             _('Keep PiP out of workspace previews and thumbnails'));
 
         // — Window Position group —

@@ -1,5 +1,5 @@
-<p align="center"><img src="icon.png" width="92" alt=""></p>
-<h1 align="center">Auto PiP Manager · Never Focus</h1>
+<p align="center"><img src="icon.svg" width="92" alt=""></p>
+<h1 align="center">PiP Corner</h1>
 <p align="center">Keep a video in view while you type. Scroll to move it out of the way.</p>
 <p align="center"><b>GNOME Shell 49–51</b> · <a href="#installation">Install</a> · <a href="docs/walkthrough.mp4">Watch the demo</a> · <a href="README.ru.md">Русский</a></p>
 
@@ -15,7 +15,7 @@
 | Swipe vertically on a touchpad | Move one corner per gesture. |
 
 On Wayland, hold **Super** while scrolling or [install plain scrolling](#optional-plain-scrolling-on-wayland).
-Scrolling leaves your starting corner unchanged. Adjust the corner and margin
+Scrolling leaves your starting corner unchanged. Adjust the corner and offset
 in **General** to move an open player immediately. Slides follow the display
 frame clock and respect GNOME’s animation and reduced motion settings.
 
@@ -25,7 +25,7 @@ focus returns after you release the button. If there is no other window,
 the extension clears keyboard focus.
 
 **Always on Top** and **Always Visible on All Workspaces** are on by default.
-Enable **Do Not Show on Overview** to fade PiP out as you enter Overview and
+Enable **Do Not Show in Overview** to fade PiP out as you enter Overview and
 back in as you leave. The fade follows your gesture in either direction.
 PiP stays out of workspace previews and thumbnails.
 
@@ -48,7 +48,7 @@ On GNOME 51, a GTK app can ask for a shape itself. Its normal window then keeps
 that shape while you drag an edge, and glides to the next one when the video changes.
 Tiled, maximized and fullscreen windows are left alone. To support this, add a
 stateful window action called `aspect-ratio` that holds width divided by height as
-a double, or `0` for any shape. An app can also turn its open window into PiP by
+a double between 0.1 and 10, or `0` for any shape. An app can also turn its open window into PiP by
 changing the title to `Picture-in-Picture`.
 
 ## Automatic PiP for selected apps
@@ -72,8 +72,8 @@ content and minimum window size.
 You need GNOME Shell 49–51, Bash, `glib-compile-schemas` and `msgfmt` (gettext).
 
 ```sh
-git clone https://github.com/dlc4sacchi/auto-pip-manager-never-focus.git
-cd auto-pip-manager-never-focus/never-focus
+git clone https://github.com/dlc4sacchi/pip-corner.git
+cd pip-corner
 ./install.sh
 ```
 
@@ -81,14 +81,26 @@ Log out and back in. Disable any other PiP manager, then enable this extension
 and open its preferences.
 
 ```sh
-gnome-extensions enable auto-pip-manager-never-focus@saint.local
-gnome-extensions prefs auto-pip-manager-never-focus@saint.local
+gnome-extensions enable pip-corner@dlc4sacchi.github.io
+gnome-extensions prefs pip-corner@dlc4sacchi.github.io
 ```
+
+### Coming from Auto PiP Manager (Never Focus)
+
+PiP Corner has a new extension ID. Copy your settings, then remove the old version.
+
+```sh
+dconf dump /org/gnome/shell/extensions/auto-pip-manager-never-focus/ | dconf load /org/gnome/shell/extensions/pip-corner/
+gnome-extensions uninstall auto-pip-manager-never-focus@saint.local
+```
+
+If you use plain scrolling, also delete the old `pip-early-scroll.conf` as shown
+below before you run the installer with `--plain-scroll`.
 
 ## Optional plain scrolling on Wayland
 
 To scroll without holding Super, run `./install.sh --plain-scroll` from the
-extension directory. This option requires a C compiler and a systemd user
+cloned folder. This option requires a C compiler and a systemd user
 session. It builds [early-scroll.c](early-scroll.c) and adds a user service
 override that loads it into GNOME Shell via `LD_PRELOAD`. The hook lets Shell
 handle scrolling over PiP before the app receives it. Log out and back in to
@@ -98,6 +110,7 @@ To return to Super + scroll, remove the override and log out and back in.
 
 ```sh
 rm "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/org.gnome.Shell@user.service.d/pip-early-scroll.conf"
+rm -r "$HOME/.local/lib/pip-corner"
 systemctl --user daemon-reload
 ```
 
@@ -109,7 +122,7 @@ and run the installer to compile the schema and translations in place.
 ```sh
 extensions="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions"
 mkdir -p "$extensions"
-ln -sT "$PWD" "$extensions/auto-pip-manager-never-focus@saint.local"
+ln -sT "$PWD" "$extensions/pip-corner@dlc4sacchi.github.io"
 ./install.sh
 ```
 
@@ -125,7 +138,7 @@ playback during PiP transitions and fullscreen restoration. Set `PIP_TEST_VIDEO`
 to an absolute video path to use a different local clip.
 
 ```sh
-./tests/all.sh        # everything, side by side
+./tests/all.sh        # everything, two at a time
 ./tests/headless.sh   # one full run with its log
 ```
 
@@ -144,7 +157,7 @@ uses separate settings that are discarded when the session closes.
 
 ## Credits
 
-Based on [Auto PiP Manager](https://github.com/EvilX/nextpinp). See [LICENSE](LICENSE).
+PiP Corner is a fork of [Auto PiP Manager](https://github.com/EvilX/nextpinp) and was called Auto PiP Manager (Never Focus). See [LICENSE](LICENSE).
 The [walkthrough](docs/walkthrough.mp4) combines two GNOME Shell recordings.
 It includes an excerpt of the GNOME Documentation Team’s
 [dual-monitor demo](https://gitlab.gnome.org/GNOME/gnome-user-docs/-/blob/master/gnome-help/C/figures/display-dual-monitors.webm)

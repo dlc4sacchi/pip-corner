@@ -7,7 +7,7 @@ const testPlayer = ARGV[0] === '--test-player';
 const app = new Adw.Application({
     application_id: testPlayer ? 'org.example.PipTest' : 'org.example.PipPlayground',
 });
-const uuid = 'auto-pip-manager-never-focus@saint.local';
+const uuid = 'pip-corner@dlc4sacchi.github.io';
 
 function showPlayer() {
     const player = new Gtk.ApplicationWindow({

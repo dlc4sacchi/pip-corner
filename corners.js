@@ -44,7 +44,7 @@ export function syncCorners(window, state, enabled) {
         return;
     if (!state.effect) {
         state.effect = new RoundedCorners();
-        actor.add_effect_with_name('auto-pip-rounded-corners', state.effect);
+        actor.add_effect_with_name('pip-corner-rounded', state.effect);
     }
     const buffer = window.get_buffer_rect();
     const frame = window.get_frame_rect();
