@@ -11,14 +11,15 @@ if (( $# > 1 )) || [[ $# == 1 && $1 != --plain-scroll ]]; then
     echo "Usage: $0 [--plain-scroll]" >&2
     exit 2
 fi
-if [[ -L $dest && ! $dest -ef . ]]; then
-    echo "Extension links to another checkout. Run its installer at $dest instead." >&2
+if [[ $dest -ef . && ! -L $dest ]]; then
+    echo "Run this from a cloned folder, not from the installed extension." >&2
     exit 1
 fi
 
 build=$(mktemp -d)
 pending=
-trap 'rm -rf -- "$build"; if [[ -n $pending ]]; then rm -f -- "$pending"; fi' EXIT
+staged=
+trap 'rm -rf -- "$build" ${staged:+"$staged"} ${pending:+"$pending"}' EXIT
 glib-compile-schemas --strict --targetdir="$build" schemas
 for po_file in po/*.po; do
     lang=$(basename "$po_file" .po)
@@ -37,16 +38,22 @@ CONF
     fi
 fi
 
-install -d "$dest/schemas"
-if [[ ! $dest -ef . ]]; then
-    install -m 644 metadata.json extension.js placement.js aspect.js corners.js prefs.js "$dest/"
-    install -m 644 schemas/*.xml "$dest/schemas/"
-fi
-install -m 644 "$build/gschemas.compiled" "$dest/schemas/"
+# A running Shell keeps the settings schema open, and crashes if the file changes under it.
+# So put a complete new folder in place and never write into the old one.
+mkdir -p "$(dirname "$dest")"
+staged=$(mktemp -d "$dest.XXXXXX")
+chmod 755 "$staged"
+install -d "$staged/schemas"
+install -m 644 metadata.json extension.js placement.js aspect.js corners.js prefs.js "$staged/"
+install -m 644 schemas/*.xml "$build/gschemas.compiled" "$staged/schemas/"
 for mo in "$build"/*.mo; do
     lang=$(basename "$mo" .mo)
-    install -Dm 644 "$mo" "$dest/locale/$lang/LC_MESSAGES/$uuid.mo"
+    install -Dm 644 "$mo" "$staged/locale/$lang/LC_MESSAGES/$uuid.mo"
 done
+if [[ -e $dest || -L $dest ]]; then
+    mv -T -- "$dest" "$build/previous"
+fi
+mv -T -- "$staged" "$dest"
 
 if [[ ${1:-} == --plain-scroll ]]; then
     # Replace the library atomically. Shell may still have the old inode mapped.

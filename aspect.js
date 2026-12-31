@@ -5,11 +5,15 @@ import Meta from 'gi://Meta';
 import { aspectSize, autoPiPLimit, fitsAutoPiP } from './placement.js';
 
 const ASPECT_ACTION = 'aspect-ratio';
-// Beyond this a window is only a sliver.
-const MAX_RATIO = 10;
 
+// Tiling Assistant and Tiling Shell mark the windows they place.
+export function isTiled(window) {
+    return Boolean(window.isTiled || window.tiledRect || window.assignedTile);
+}
+
+// Whether nothing else decides the size of the window.
 export function normalSize(window) {
-    return !window.is_fullscreen() &&
+    return !window.is_fullscreen() && !isTiled(window) &&
         !window.maximized_horizontally && !window.maximized_vertically;
 }
 
@@ -70,12 +74,8 @@ const AspectConstraint = Meta.ExternalConstraintInfo?.prototype.set_rect && GObj
             return false;
 
         const frame = info.new_rect;
-        let gravity = Meta.Gravity.NONE;
-        try {
-            gravity = info.resize_gravity;
-        } catch {
-            // Mutter passes -1 when a drag was cut short, for example by the lock screen.
-        }
+        // Outside a drag this can be a value that isn't a gravity.
+        const gravity = state.resizing ? info.resize_gravity : Meta.Gravity.NONE;
         const size = constrainedSize(window, state, frame, gravity);
         if (!size || (frame.width === size.width && frame.height === size.height))
             return false;
@@ -136,7 +136,7 @@ export function followApp(window, state, changed) {
         const previous = state.ratio;
         const ratio = state.actions.get_action_state(ASPECT_ACTION);
         const wanted = ratio?.is_of_type(new GLib.VariantType('d')) ? ratio.get_double() : 0;
-        state.ratio = wanted >= 1 / MAX_RATIO && wanted <= MAX_RATIO ? wanted : null;
+        state.ratio = Number.isFinite(wanted) && wanted > 0 ? wanted : null;
         if (state.ratio && !state.constraint) {
             state.constraint = new AspectConstraint();
             state.constraint.state = state;

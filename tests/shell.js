@@ -237,11 +237,6 @@ export default class TestManager extends Manager {
             const { height } = player.get_frame_rect();
             await resize(64, 0);
             assert(player.get_frame_rect().height === height, 'Shape kept without a request');
-            for (const name of ['sliver', 'invalid']) {
-                tell(name);
-                await delay(400);
-                assert(player.get_frame_rect().height === height, 'Window took on an unusable shape');
-            }
             tell('shaped');
             await delay(200);
         }
@@ -275,6 +270,105 @@ export default class TestManager extends Manager {
         player.delete(global.get_current_time());
         await until(() => !this._tracked.has(player), 'Closed window still tracked');
         console.log('PiP test passed requested shape, PiP by title and back');
+    }
+
+    // Tiling Assistant decides about the windows it has placed
+    async checkTiling() {
+        const tiling = Main.extensionManager.lookup('tiling-assistant@leleat-on-github');
+        await until(() => tiling.state === 1, 'Tiling Assistant did not start');
+        const load = name => import(tiling.dir.resolve_relative_path(`src/extension/${name}.js`).get_uri());
+        const { TilingWindowManager } = await load('tilingWindowManager');
+        const { Rect } = await load('utility');
+        const area = global.workspace_manager.get_active_workspace().get_work_area_for_monitor(0);
+        const quarter = new Rect(area.x, area.y, area.width / 2, area.height / 2);
+        const tile = async (window, rect = quarter) => {
+            await TilingWindowManager.tile(window, rect, { openTilingPopup: false });
+            await delay(700);
+            assert(window.tiledRect, 'Not tiled');
+        };
+        const untile = async window => {
+            TilingWindowManager.untile(window);
+            await delay(1000);
+            assert(!window.tiledRect, 'Still tiled');
+        };
+        const checkTile = (window, message) => {
+            const { x, y, width, height } = window.get_frame_rect();
+            assert(x === quarter.x && y === quarter.y && width === quarter.width && height === quarter.height,
+                `${message} ${x},${y} ${width}×${height}`);
+        };
+
+        await launch('Normal', 'org.example.PipTest');
+        const player = await launch('Player', 'org.example.PipVideo');
+        const tell = name => Gio.DBusActionGroup.get(Gio.DBus.session, player.get_gtk_unique_bus_name(),
+            player.get_gtk_window_object_path()).activate_action(name, null);
+        player.move_frame(true, 400, 300);
+        await delay(300);
+        await tile(player);
+        checkTile(player, 'Player left its tile');
+        tell('square');
+        await delay(700);
+        checkTile(player, 'A new shape changed the tile');
+        await untile(player);
+        checkRatio(player, 1);
+        tell('shaped');
+        await delay(700);
+        checkRatio(player, 16 / 9);
+        console.log('PiP test passed player tiled, reshaped and untiled');
+
+        const settings = tiling.stateObj.getSettings();
+        settings.set_int('window-gap', 8);
+        settings.set_boolean('maximize-with-gap', true);
+        await tile(player, new Rect(area));
+        const large = player.get_frame_rect();
+        tell('square');
+        await delay(700);
+        assert(large.equal(player.get_frame_rect()), 'A new shape shrank a window maximized with gaps');
+        await untile(player);
+        checkRatio(player, 1);
+        settings.reset('window-gap');
+        settings.reset('maximize-with-gap');
+        player.delete(global.get_current_time());
+        console.log('PiP test passed player maximized with gaps');
+
+        const pip = await launch('Picture-in-Picture', 'org.example.PipPlayer');
+        checkCorner(pip, 'bottom-right');
+        await tile(pip);
+        checkTile(pip, 'PiP left its tile');
+        assert(!pip.is_above(), 'Tiled window still pinned');
+        pip.focus(global.get_current_time());
+        await delay(300);
+        assert(global.display.focus_window === pip, 'Tiled window lost focus');
+        await untile(pip);
+        checkCorner(pip, 'bottom-right');
+        checkRatio(pip, 16 / 9);
+        assert(pip.is_on_all_workspaces() && pip.is_above(), 'PiP not pinned after untiling');
+        console.log('PiP test passed PiP tiled and untiled');
+
+        const seat = global.stage.get_context().get_backend().get_default_seat();
+        const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+        const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        const now = GLib.get_monotonic_time;
+        const frame = pip.get_frame_rect();
+        const x = frame.x + 100;
+        const y = frame.y + 80;
+        pointer.notify_absolute_motion(now(), x, y);
+        await delay(100);
+        keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
+        await delay(90);
+        pointer.notify_button(now(), 1, Clutter.ButtonState.PRESSED);
+        await delay(90);
+        for (let i = 1; i <= 20; i++) {
+            pointer.notify_absolute_motion(now(), x + (2 - x) * i / 20, y + (area.y + 2 - y) * i / 20);
+            await delay(40);
+        }
+        await delay(300);
+        pointer.notify_button(now(), 1, Clutter.ButtonState.RELEASED);
+        keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
+        await delay(900);
+        assert(pip.isTiled, 'The drag did not tile the window');
+        checkTile(pip, 'PiP left its tile after a drag');
+        assert(this._settings.get_string('corner') === 'bottom-right', 'Tiling changed the saved corner');
+        console.log('PiP test passed PiP tiled by dragging');
     }
 
     // The next video has another shape
@@ -350,6 +444,8 @@ export default class TestManager extends Manager {
         if (GLib.getenv('PIP_TEST_CHROME') === '1')
             return checkChrome(this);
         const part = GLib.getenv('PIP_TEST_PART');
+        if (part === 'tiling')
+            return this.checkTiling();
         if (part === 'player') {
             const seat = global.stage.get_context().get_backend().get_default_seat();
             await launch('Normal', 'org.example.PipTest');

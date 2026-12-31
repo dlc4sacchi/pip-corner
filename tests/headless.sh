@@ -2,6 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+tiling=tiling-assistant@leleat-on-github
+tiling_source="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$tiling"
+
 # Isolate the bus, Wayland socket, extensions and settings from the desktop.
 root=$(mktemp -d)
 # The document portal and GVfs mount themselves in the runtime folder.
@@ -36,7 +39,12 @@ Icon=video-x-generic
 EOF
 cp tests/window.js "$root/"
 cc -Wall -Wextra -Werror -O2 -shared -fPIC early-scroll.c -ldl -o "$root/hook.so"
-gsettings set org.gnome.shell enabled-extensions "['$uuid']"
+extensions="'$uuid'"
+if [[ ${PIP_TEST_PART:-} == tiling ]]; then
+    cp -rL "$tiling_source" "$XDG_DATA_HOME/gnome-shell/extensions/"
+    extensions+=", '$tiling'"
+fi
+gsettings set org.gnome.shell enabled-extensions "[$extensions]"
 gsettings set org.gnome.shell welcome-dialog-last-shown-version "'999.0'"
 gsettings set org.gnome.desktop.interface enable-animations true
 gsettings set org.gnome.desktop.interface enable-hot-corners false

@@ -28,10 +28,8 @@ function chooseApp(window, settings, _) {
     const apps = Gio.AppInfo.get_all()
         .filter(app => app.should_show() && app.get_id() && !selected.has(app.get_id()))
         .sort((a, b) => a.get_display_name().localeCompare(b.get_display_name()));
-    if (!apps.length) {
-        dialog.search_enabled = false;
+    if (!apps.length)
         group.description = _('All installed apps have been added.');
-    }
     for (const app of apps) {
         const id = app.get_id();
         const row = appRow(app, id, _);

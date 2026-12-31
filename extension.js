@@ -8,7 +8,9 @@ import { Extension, InjectionManager } from 'resource:///org/gnome/shell/extensi
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Workspace } from 'resource:///org/gnome/shell/ui/workspace.js';
 import { WorkspaceThumbnail } from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
-import { correctAspect, followApp, normalSize, setAspectLock, shapedFrame, unfollowApp } from './aspect.js';
+import {
+    correctAspect, followApp, isTiled, normalSize, setAspectLock, shapedFrame, unfollowApp,
+} from './aspect.js';
 import { syncCorners } from './corners.js';
 import { cornerPosition, fitsAutoPiP, nearestCorner, rotateCorner } from './placement.js';
 
@@ -29,11 +31,6 @@ function isBrowserPiP(window) {
 function isMove(op) {
     return op === Meta.GrabOp.MOVING || op === Meta.GrabOp.MOVING_UNCONSTRAINED ||
         op === Meta.GrabOp.KEYBOARD_MOVING;
-}
-
-// Tiling Assistant and Tiling Shell mark the windows they place.
-function isTiled(window) {
-    return Boolean(window.isTiled || window.assignedTile);
 }
 
 function containsPoint(rect, x, y) {
@@ -188,7 +185,7 @@ export default class PipCorner extends Extension {
                 const state = this._windows.get(window);
                 const tracked = this._tracked.get(window);
                 if (tracked) {
-                    tracked.resizing = !isMove(op) && !isTiled(window);
+                    tracked.resizing = !isMove(op);
                     tracked.stopResize?.();
                 }
                 if (state) {
@@ -196,7 +193,9 @@ export default class PipCorner extends Extension {
                     stopMotion(state);
                 }
             },
+            // After a tiling extension has placed the dragged window
             'grab-op-end', (_display, window, op) => this._endGrab(window, op),
+            GObject.ConnectFlags.AFTER,
             'window-entered-monitor', (_display, _monitor, window) => this._updateWindow(window),
             'workareas-changed', () => {
                 for (const window of this._windows.keys())
@@ -247,6 +246,11 @@ export default class PipCorner extends Extension {
         };
         window.connectObject(
             'notify::title', () => this._titleChanged(window, tracked),
+            // Tiling extensions don't announce that they let go of a window.
+            'size-changed', () => {
+                if (tracked.shapeLater && normalSize(window) && this._grabbedWindow !== window)
+                    restored();
+            },
             'notify::fullscreen', restored,
             'notify::maximized-horizontally', restored,
             'notify::maximized-vertically', restored,
@@ -272,10 +276,9 @@ export default class PipCorner extends Extension {
             GLib.Source.remove(tracked.shapeId);
         tracked.shapeId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, delay, () => {
             tracked.shapeId = 0;
-            tracked.shapeLater = this._grabbedWindow === window;
+            tracked.shapeLater = this._grabbedWindow === window || !normalSize(window);
             if (!tracked.ratio || tracked.small || tracked.waitId || tracked.shapeLater ||
-                this._windows.get(window)?.active || isTiled(window) ||
-                !normalSize(window) || !window.allows_resize())
+                this._windows.get(window)?.active || !window.allows_resize())
                 return;
             const target = shapedFrame(window, tracked.ratio);
             if (target)
@@ -398,11 +401,11 @@ export default class PipCorner extends Extension {
         }
         if (active !== state.active) {
             state.active = active;
+            state.corner = this._settings.get_string('corner');
             this._syncAttributes(window, state);
             if (this._settings.get_boolean('do-not-show-on-overview'))
                 this._refreshOverview(window, active);
             if (active) {
-                state.corner = this._settings.get_string('corner');
                 this._queueFocusRestore();
             } else {
                 stopMotion(state);
@@ -428,7 +431,8 @@ export default class PipCorner extends Extension {
         if (sticky && !window.is_on_all_workspaces()) {
             state.madeSticky = true;
             window.stick();
-        } else if (!sticky && state.madeSticky) {
+        } else if (!sticky && state.madeSticky && !isTiled(window)) {
+            // Tiling Assistant would let go of the window.
             state.madeSticky = false;
             window.unstick();
         }
@@ -518,7 +522,7 @@ export default class PipCorner extends Extension {
             return;
 
         state.resizing = false;
-        if (state.active && isMove(op)) {
+        if (state.active && isMove(op) && normalSize(window)) {
             state.corner = nearestCorner(window.get_work_area_current_monitor(), window.get_frame_rect());
             // Only a drag changes the default. Leave other open players where they are.
             this._savingCorner = true;

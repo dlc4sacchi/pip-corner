@@ -48,7 +48,7 @@ On GNOME 51, a GTK app can ask for a shape itself. Its normal window then keeps
 that shape while you drag an edge, and glides to the next one when the video changes.
 Tiled, maximized and fullscreen windows are left alone. To support this, add a
 stateful window action called `aspect-ratio` that holds width divided by height as
-a double between 0.1 and 10, or `0` for any shape. An app can also turn its open window into PiP by
+a double, or `0` for any shape. An app can also turn its open window into PiP by
 changing the title to `Picture-in-Picture`.
 
 ## Automatic PiP for selected apps
@@ -116,15 +116,9 @@ systemctl --user daemon-reload
 
 ## Development and testing
 
-For a development installation, link the checkout into an empty extension path
-and run the installer to compile the schema and translations in place.
-
-```sh
-extensions="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions"
-mkdir -p "$extensions"
-ln -sT "$PWD" "$extensions/pip-corner@dlc4sacchi.github.io"
-./install.sh
-```
+Don't link your checkout into the extensions folder. GNOME Shell keeps the settings
+schema open and crashes if a build rewrites it. Run `./install.sh` again to install
+your changes as a separate copy, then log out and back in.
 
 The headless tests run a separate GNOME Shell with a virtual 1280×800 monitor,
 temporary home, isolated D-Bus session, GTK test windows and virtual input.
@@ -142,6 +136,9 @@ to an absolute video path to use a different local clip.
 ./tests/headless.sh   # one full run with its log
 ```
 
+If [Tiling Assistant](https://extensions.gnome.org/extension/3733/tiling-assistant/) is
+installed, `./tests/all.sh` also checks that both extensions work together.
+
 Run `PIP_TEST_CHROME=1 ./tests/headless.sh` for the Chrome resize regression
 test. It uses `google-chrome` with a disposable profile and a 1920×1200 virtual
 monitor. It briefly pauses the test browser after each press to exercise a
@@ -158,6 +155,8 @@ uses separate settings that are discarded when the session closes.
 ## Credits
 
 PiP Corner is a fork of [Auto PiP Manager](https://github.com/EvilX/nextpinp) and was called Auto PiP Manager (Never Focus). See [LICENSE](LICENSE).
+This repository began as a fork of [PiP on Top](https://github.com/Rafostar/gnome-shell-extension-pip-on-top),
+which you can still find in the history.
 The [walkthrough](docs/walkthrough.mp4) combines two GNOME Shell recordings.
 It includes an excerpt of the GNOME Documentation Team’s
 [dual-monitor demo](https://gitlab.gnome.org/GNOME/gnome-user-docs/-/blob/master/gnome-help/C/figures/display-dual-monitors.webm)
