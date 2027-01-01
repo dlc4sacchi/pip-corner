@@ -17,9 +17,7 @@ Sign out and back in. Open **Extensions**, turn off any other PiP manager and en
 
 ## Move a video
 
-Point at the floating video.
-
-- Hold **Super** (the Windows key) and **scroll down** to move clockwise or **up** to go back. On a touchpad, scroll with two fingers.
+- Hold **Super** and scroll over the video. Down moves clockwise, up moves counterclockwise. On a touchpad, scroll with two fingers.
 - **Drag** the video to save a new starting corner. Scrolling won’t change it.
 - A second PiP window takes the next free corner on the same monitor.
 
@@ -35,4 +33,4 @@ Bioscope has its own PiP button. For other players, choose **Automatic PiP → A
 
 ## Credits
 
-PiP Corner is independently maintained. It builds on Leonid Nasedkin’s [Auto PiP Manager](https://github.com/EvilX/nextpinp). [GPLv3](LICENSE)
+Based on Leonid Nasedkin’s [Auto PiP Manager](https://github.com/EvilX/nextpinp) · [GPLv3](LICENSE)
